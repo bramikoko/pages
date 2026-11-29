@@ -15,7 +15,7 @@ export default function Blog({ posts }: { posts: BlogPostData[] }) {
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
 
-  const openWin = useCallback(() => {
+  const openWin = useCallback((postId?: string) => {
     const win = winRef.current;
     const bd = backdropRef.current;
     if (!win) return;
@@ -34,6 +34,14 @@ export default function Blog({ posts }: { posts: BlogPostData[] }) {
     if (bd) {
       gsap.set(bd, { visibility: "visible", autoAlpha: 0 });
       gsap.to(bd, { autoAlpha: 1, duration: 0.4, ease: "power2.out" });
+    }
+    // a row click opens the reader scrolled to that exact post
+    if (postId) {
+      window.setTimeout(() => {
+        const body = win.querySelector<HTMLElement>(".win-body");
+        const art = win.querySelector<HTMLElement>(`article[data-post-id="${postId}"]`);
+        if (body && art) body.scrollTop = art.offsetTop - 60;
+      }, 480);
     }
     win.querySelector("button")?.focus();
   }, []);
@@ -129,29 +137,47 @@ export default function Blog({ posts }: { posts: BlogPostData[] }) {
           notes from the <span className="outline">terminal</span>
         </h2>
 
-        <div className="blog-list" style={{ marginTop: "2.5rem" }}>
-          {posts.length === 0 && (
-            <div className="drawer-empty" style={{ marginBottom: "1.5rem" }}>
-              <p className="empty-title">no posts yet</p>
-              <p className="small">the terminal is warming up — first entry soon.</p>
-            </div>
-          )}
-          {posts.map((p) => (
-            <button className="blog-row" key={p.id} type="button" onClick={openWin}>
-              <span className="blog-date">{p.date}</span>
-              <span>
-                <span className="blog-title">{p.title}</span>
-                <span className="blog-excerpt" style={{ display: "block" }}>
-                  {p.excerpt}
+        <div className="blog-panel">
+          <div className="blog-panel-bar px-dots">
+            <span className="blog-panel-title">
+              <span className="nf" aria-hidden="true">&#xf02d;</span> blog.index
+            </span>
+            <span className="blog-panel-meta">
+              [{posts.length} {posts.length === 1 ? "post" : "posts"}]
+            </span>
+          </div>
+
+          <div className="blog-list">
+            {posts.length === 0 && (
+              <div className="drawer-empty">
+                <p className="empty-title">no posts yet</p>
+                <p className="small">the terminal is warming up — first entry soon.</p>
+              </div>
+            )}
+            {posts.map((p, i) => (
+              <button
+                className="blog-row"
+                key={p.id}
+                type="button"
+                data-reveal
+                onClick={() => openWin(p.id)}
+              >
+                <span className="blog-index" aria-hidden="true">
+                  {String(i + 1).padStart(3, "0")}
                 </span>
-              </span>
-              <span className="nf" aria-hidden="true">&#xf0c1;</span>
-            </button>
-          ))}
+                <span className="blog-date">{p.date}</span>
+                <span className="blog-main">
+                  <span className="blog-title">{p.title}</span>
+                  <span className="blog-excerpt">{p.excerpt}</span>
+                </span>
+                <span className="blog-go nf" aria-hidden="true">&#xf0c1;</span>
+              </button>
+            ))}
+          </div>
         </div>
 
         <div className="blog-actions">
-          <button className="btn" type="button" onClick={openWin}>
+          <button className="btn" type="button" onClick={() => openWin()}>
             <span className="nf" aria-hidden="true">&#xf02d;</span>
             <span>see more</span>
           </button>
@@ -172,7 +198,7 @@ export default function Blog({ posts }: { posts: BlogPostData[] }) {
             <span className="nf" aria-hidden="true">&#xf02d;</span> blog.reader
           </span>
           <button className="pop-close" type="button" onClick={closeWin}>
-            <span className="nf" aria-hidden="true">&#xf00d;</span> close
+            <span className="nf" aria-hidden="true">&#xf00d;</span> <span>close</span>
           </button>
         </div>
         <div className="win-body" data-lenis-prevent>
@@ -182,7 +208,7 @@ export default function Blog({ posts }: { posts: BlogPostData[] }) {
             </p>
           )}
           {posts.map((p) => (
-            <article key={p.id}>
+            <article key={p.id} data-post-id={p.id}>
               <p className="win-date">{p.date}</p>
               <h3>{p.title}</h3>
               {p.body.map((par, i) => (

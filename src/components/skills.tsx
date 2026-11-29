@@ -1,9 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { gsap } from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
+import { ICON_SVGS } from "@/src/lib/icon-svgs";
+import { resolveIconSlug } from "@/src/lib/icon-aliases";
 import type { Skill } from "@/src/lib/data";
 
 export default function Skills({
@@ -14,6 +16,7 @@ export default function Skills({
   softSkills: Skill[];
 }) {
   const root = useRef<HTMLElement>(null);
+  const spaceRef = useRef<HTMLDivElement>(null);
   const trackRef = useRef<HTMLDivElement>(null);
   const progRef = useRef<HTMLElement>(null);
   const progWrapRef = useRef<HTMLDivElement>(null);
@@ -29,76 +32,211 @@ export default function Skills({
   // which mobile accordion rows are expanded
   const [open, setOpen] = useState<Set<string>>(new Set());
 
-  // rows under this many cards are centered and static — they don't scroll.
-  // the horizontal pin only exists when at least one row actually overflows
+  // whether a row travels is decided by MEASURED overflow, not card
+  // count: a row that fits the viewport renders static and centered —
+  // visible immediately, no scroll needed. the count guess below only
+  // covers the first paint; useLayoutEffect corrects it before the user
+  // can see a wrong layout
   const SCROLL_MIN = 6;
-  const needsScroll = skills.length >= SCROLL_MIN || softSkills.length >= SCROLL_MIN;
+  const [hardFits, setHardFits] = useState(skills.length < SCROLL_MIN);
+  const [softFits, setSoftFits] = useState(softSkills.length < SCROLL_MIN);
+  const needsScroll = !(hardFits && softFits);
 
+  // measure each row's real content width (cards + gaps) against the
+  // viewport; resize re-measures. offsetWidth works wherever the row is
+  // rendered — in the traveling track or pinned static outside it
+  useLayoutEffect(() => {
+    const measure = () => {
+      const el = root.current;
+      if (!el) return;
+      const available = window.innerWidth - 48; // 1.5rem side padding
+      const widthOf = (name: string) => {
+        const row = el.querySelector(`[data-row="${name}"]`);
+        // a missing row means empty data: it fits (its empty-state notice
+        // renders instead). returning Infinity here made the empty soft
+        // row flip into the track and its notice never appear
+        if (!row) return 0;
+        const cards = row.querySelectorAll<HTMLElement>(".skill-card");
+        if (!cards.length) return 0; // empty row always fits
+        let w = 0;
+        cards.forEach((c) => (w += c.offsetWidth));
+        return w + 20 * (cards.length - 1); // 1.25rem gaps
+      };
+      const hardNext = widthOf("hard") <= available;
+      const softNext = widthOf("soft") <= available;
+      setHardFits((prev) => (prev === hardNext ? prev : hardNext));
+      setSoftFits((prev) => (prev === softNext ? prev : softNext));
+    };
+    measure();
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, [skills, softSkills]);
+
+  // bars fill via a plain IntersectionObserver + a class — smooth and
+  // independent of any scroll machinery
+  useEffect(() => {
+    const section = root.current;
+    if (!section) return;
+    const io = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting) {
+          section.classList.add("seen");
+          io.disconnect();
+        }
+      },
+      { threshold: 0, rootMargin: "0px 0px -25% 0px" },
+    );
+    io.observe(section);
+    return () => io.disconnect();
+  }, []);
+
+  // hover sparks — pixel squares shoot out from BEHIND the card: they
+  // spawn on the card's perimeter in the parent layer (z-index below the
+  // opaque card) and travel outward, so they read as pixels escaping
+  // from under the card's edges. steps() easing keeps the motion blocky;
+  // the reduced-motion guard matches the drawer's .burst-px behavior
+  const spawnSparks = (card: HTMLElement) => {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const layer = card.parentElement; // .skills-cards — shared stacking parent
+    if (!layer) return;
+    const now = Date.now();
+    const last = Number(card.dataset.sparkAt ?? 0);
+    if (now - last < 450) return; // a burst is still live
+    card.dataset.sparkAt = String(now);
+    const lr = layer.getBoundingClientRect();
+    const cr = card.getBoundingClientRect();
+    const cx = cr.left - lr.left + cr.width / 2;
+    const cy = cr.top - lr.top + cr.height / 2;
+    for (let i = 0; i < 24; i++) {
+      const px = document.createElement("i");
+      px.className = "skill-spark";
+      const size = 3 + Math.floor(Math.random() * 3);
+      const edge = Math.floor(Math.random() * 4);
+      const t = Math.random();
+      let x: number, y: number;
+      if (edge === 0) { x = cr.left - lr.left + t * cr.width; y = cr.top - lr.top; }
+      else if (edge === 1) { x = cr.left - lr.left + cr.width; y = cr.top - lr.top + t * cr.height; }
+      else if (edge === 2) { x = cr.left - lr.left + t * cr.width; y = cr.top - lr.top + cr.height; }
+      else { x = cr.left - lr.left; y = cr.top - lr.top + t * cr.height; }
+      px.style.cssText = `width:${size}px;height:${size}px;left:${x}px;top:${y}px;`;
+      layer.appendChild(px);
+      const dx = x + size / 2 - cx;
+      const dy = y + size / 2 - cy;
+      const len = Math.max(1, Math.hypot(dx, dy));
+      const life = 0.7 + Math.random() * 0.6;
+      gsap.to(px, {
+        x: (dx / len) * (30 + Math.random() * 50),
+        y: (dy / len) * (30 + Math.random() * 50),
+        duration: life,
+        ease: "steps(6)",
+      });
+      gsap.to(px, {
+        opacity: 0,
+        duration: life * 0.45,
+        delay: life * 0.55,
+        ease: "steps(4)",
+        onComplete: () => px.remove(),
+      });
+    }
+  };
+
+  // hover micro-interactions: icon nudge + pixel sparks + card lift.
+  // the empty-state card joins in (lift + sparks, nothing to nudge).
+  // spawnSparks is defined below and only called from the handlers
+  useEffect(() => {
+    const cards = root.current?.querySelectorAll<HTMLElement>(
+      ".skill-card, .skill-row-empty",
+    );
+    if (!cards?.length) return;
+    const cleaners: Array<() => void> = [];
+    cards.forEach((card) => {
+      const icon = card.querySelector(".skill-icon");
+      const enter = () => {
+        if (icon) {
+          gsap.fromTo(
+            icon,
+            { x: -3, skewX: -12 },
+            { x: 0, skewX: 0, duration: 0.35, ease: "power2.out" },
+          );
+        }
+        spawnSparks(card);
+        gsap.to(card, { x: -2, y: -2, duration: 0.16, ease: "steps(3)" });
+      };
+      const leave = () => {
+        gsap.to(card, { x: 0, y: 0, duration: 0.16, ease: "steps(3)" });
+      };
+      card.addEventListener("mouseenter", enter);
+      card.addEventListener("mouseleave", leave);
+      cleaners.push(() => {
+        card.removeEventListener("mouseenter", enter);
+        card.removeEventListener("mouseleave", leave);
+      });
+    });
+    return () => cleaners.forEach((fn) => fn());
+    // re-run when the fit states flip: moving a row between the track
+    // and the static branch remounts its cards, and listeners attached
+    // to the old elements would be lost — the soft row's hover died
+    // exactly this way
+  }, [hardFits, softFits]);
+
+  // the horizontal stage — sticky viewport + spacer instead of
+  // ScrollTrigger pin: the browser handles the stick, so entering and
+  // leaving the section cannot snap even on fast scrolls
   useEffect(() => {
     gsap.registerPlugin(ScrollTrigger);
 
     const ctx = gsap.context(() => {
-      // the pinned horizontal stage only exists on wide viewports — on
-      // mobile the section renders as a tap-to-expand list instead, so
-      // every scroll/pin trigger must stay out of the way
       gsap.matchMedia().add("(min-width: 901px)", () => {
-      const track = trackRef.current;
-      if (!track) return;
-
-      // velocity skew — the whole card field leans into fast scrolls and
-      // settles back, so the horizontal travel feels physical, not flat
-      const skewSetter = gsap.quickSetter(".skill-card", "skewX", "deg");
-      const skewProxy = { v: 0 };
-      const progInner = progRef.current;
-      const progWrap = progWrapRef.current;
-      const STEPS = 16; // blocky pixel fill — progress snaps to blocks
-
-      if (needsScroll) {
-        const distance = () => Math.max(0, track.scrollWidth - window.innerWidth + 48);
-
-        // a centered row inside a scrolling track would drift across the
-        // screen — pin it to the viewport instead: size it to the viewport
-        // and counter-translate by exactly what the track travels
-        const softRowCards = root.current?.querySelector<HTMLElement>(
-          ".skill-row[data-side='left'] .row-cards",
-        );
-        const softCentered = softSkills.length < SCROLL_MIN && softRowCards;
-        const sizeSoftRow = () => {
-          if (softCentered && softRowCards) {
-            softRowCards.style.width = `${window.innerWidth - 48}px`;
-          }
-        };
-        sizeSoftRow();
-        ScrollTrigger.addEventListener("refreshInit", sizeSoftRow);
-
-        // counter-tween: same trigger, same scrub — the soft row moves
-        // forward exactly as much as the track moves back, so a centered
-        // row stays pinned to the viewport while hard cards travel past
-        if (softCentered && softRowCards) {
-          gsap.to(softRowCards, {
-            x: () => distance(),
-            ease: "none",
-            scrollTrigger: {
-              trigger: ".skills-viewport",
-              start: "top top",
-              end: () => `+=${distance() + window.innerHeight * 0.4}`,
-              scrub: 1,
-              invalidateOnRefresh: true,
-            },
-          });
+        const track = trackRef.current;
+        // everything fits → fully static: no tween, no trigger, no
+        // travel room. the section starts visible without any scrolling
+        if (!track || !needsScroll) {
+          if (spaceRef.current) spaceRef.current.style.height = "0px";
+          return;
         }
 
-        gsap.to(track, {
-          x: () => -distance(),
-          ease: "none",
+        // travel distance is per-row: each overflowing row travels just
+        // far enough to clear the viewport, so a short row stops moving
+        // instead of sliding off screen with the long one
+        const travelRows = () =>
+          Array.from(track.querySelectorAll<HTMLElement>(".row-cards:not(.centered)"));
+        const distance = () => {
+          const rows = travelRows();
+          if (!rows.length) return 0;
+          return Math.max(...rows.map((r) => r.scrollWidth)) - window.innerWidth + 48;
+        };
+        const skewSetter = gsap.quickSetter(".skill-card", "skewX", "deg");
+        const skewProxy = { v: 0 };
+        const progInner = progRef.current;
+        const progWrap = progWrapRef.current;
+        const STEPS = 16; // blocky pixel fill — progress snaps to blocks
+
+        // travel room comes from a plain spacer div + CSS sticky — NOT
+        // ScrollTrigger pin (the fixed-position swap at pin engage/release
+        // is what snapped on fast scrolls)
+        const space = spaceRef.current;
+        const setSpace = () => {
+          if (!space) return;
+          space.style.height = needsScroll
+            ? `${distance() + window.innerHeight * 0.4}px`
+            : "0px";
+        };
+        setSpace();
+        ScrollTrigger.addEventListener("refreshInit", setSpace);
+
+        gsap.to(travelRows(), {
+          x: (_i, el) => -(el.scrollWidth - window.innerWidth + 48),
+          // in-out easing — the travel eases in when the stick engages and
+          // eases out when it releases
+          ease: "power2.inOut",
           scrollTrigger: {
-            trigger: ".skills-viewport",
-            start: "top top",
+            // the spacer is the trigger: unlike the sticky element itself
+            // it measures correctly even mid-scroll
+            trigger: space,
+            start: "top bottom",
             end: () => `+=${distance() + window.innerHeight * 0.4}`,
-            pin: true,
-            scrub: 1,
+            scrub: 1.2,
             invalidateOnRefresh: true,
-            anticipatePin: 1,
             onUpdate: (self) => {
               const skew = gsap.utils.clamp(-8, 8, self.getVelocity() / -350);
               if (Math.abs(skew) > Math.abs(skewProxy.v)) {
@@ -112,9 +250,11 @@ export default function Skills({
                 });
               }
               if (progInner) {
-                // quantize to blocks so the fill reads as chunky pixels
+                // quantize to blocks; mapped through the same ease as the
+                // track so the meter stays in sync with the eased travel
+                const eased = gsap.parseEase("power2.inOut")(self.progress);
                 gsap.set(progInner, {
-                  scaleX: Math.round(self.progress * STEPS) / STEPS,
+                  scaleX: Math.round(eased * STEPS) / STEPS,
                 });
               }
               if (progWrap) {
@@ -127,68 +267,12 @@ export default function Skills({
             },
           },
         });
-      } else {
-        // nothing overflows — no pin, no travel meter
-        if (progWrap) gsap.set(progWrap, { autoAlpha: 0 });
-      }
-
-      // hard skills enter from the right and cascade right-to-left,
-      // soft skills enter from the left and cascade left-to-right
-      gsap.from(".skill-row[data-side='right'] .skill-card", {
-        x: 220,
-        autoAlpha: 0,
-        duration: 0.9,
-        ease: "power3.out",
-        stagger: { each: 0.07, from: "end" },
-        scrollTrigger: { trigger: ".skills-viewport", start: "top 70%", once: true },
-      });
-      gsap.from(".skill-row[data-side='left'] .skill-card", {
-        x: -220,
-        autoAlpha: 0,
-        duration: 0.9,
-        ease: "power3.out",
-        stagger: { each: 0.07, from: "start" },
-        scrollTrigger: { trigger: ".skills-viewport", start: "top 70%", once: true },
-      });
-      gsap.from(".row-label", {
-        autoAlpha: 0,
-        y: 14,
-        duration: 0.6,
-        ease: "power3.out",
-        stagger: 0.15,
-        scrollTrigger: { trigger: ".skills-viewport", start: "top 70%", once: true },
-      });
-
-      // percentage bars fill once the section is reached — horizontally
-      // travelling bars fill during the pin, centered rows fill on approach
-      gsap.utils.toArray<HTMLElement>(".skill-bar i").forEach((bar) => {
-        const pct = bar.dataset.pct ?? "0";
-        const centered = bar.closest(".row-cards")?.classList.contains("centered");
-        gsap.to(bar, {
-          width: `${pct}%`,
-          duration: 0.9,
-          ease: "power3.out",
-          scrollTrigger: { trigger: bar, start: centered ? "top 92%" : "left 90%" },
-        });
-      });
-
-      // micro-interaction: icon nudges on hover
-      document.querySelectorAll<HTMLElement>(".skill-card").forEach((card) => {
-        const icon = card.querySelector(".skill-icon");
-        if (!icon) return;
-        card.addEventListener("mouseenter", () => {
-          gsap.fromTo(
-            icon,
-            { x: -3, skewX: -12 },
-            { x: 0, skewX: 0, duration: 0.35, ease: "power2.out" },
-          );
-        });
-      });
       });
     }, root);
 
     return () => ctx.revert();
-  }, [needsScroll, softSkills.length]);
+  }, [needsScroll, hardFits, softFits]);
+
   // ------- skill modal (draggable, like the blog reader) -------
   const openSkill = useCallback((s: Skill, soft: boolean) => {
     const win = winRef.current;
@@ -293,12 +377,14 @@ export default function Skills({
     return () => window.removeEventListener("keydown", onKey);
   }, [active, closeSkill]);
 
-  // ------- rows: real data only — no fake padding. the soft row's cards
+
+  // rows: real data only — no fake padding. the soft row's cards
   // flex wider so both rows still end at the same point -------
   const renderCard = (s: Skill, i: number, soft = false) => (
     <button
       key={`${soft ? "soft" : "hard"}-${s.name}-${i}`}
       type="button"
+      data-reveal
       className={`skill-card ${soft ? "soft" : ["tall", "short", "mid"][i % 3]}`}
       onClick={() => openSkill(s, soft)}
     >
@@ -306,7 +392,7 @@ export default function Skills({
       <div className="skill-name">{s.name}</div>
       <div className="skill-pct">{s.pct}%</div>
       <div className="skill-bar">
-        <i data-pct={s.pct} />
+        <i data-pct={s.pct} style={{ "--pct": `${s.pct}%` } as React.CSSProperties} />
       </div>
     </button>
   );
@@ -322,17 +408,43 @@ export default function Skills({
 
   // icons come from two sources: nerd font glyphs (legacy rows) or
   // simple-icons slugs ("react", "nextdotjs" — see simpleicons.org).
-  // slugs render as a css mask so the glyph follows the theme color;
-  // no icon at all falls back to the skill's first letter
+  // slugs render as an INLINE svg from the embedded path data in
+  // src/lib/icon-svgs.ts — zero network requests for everything known.
+  // a slug that is NOT embedded yet (added to the cms after the last
+  // dev/build) renders through /api/icon/<slug>.svg, which the server
+  // fetches once and caches — so a new skill's icon appears immediately,
+  // no restart, no manual step. predev/prebuild embed it properly on
+  // the next start; an unknown-to-both slug falls back to the letter
   const NF_RE = /[\uE000-\uF8FF]/;
   const SkillIcon = ({ icon, name, big = false }: { icon: string; name: string; big?: boolean }) => {
-    if (icon && !NF_RE.test(icon)) {
-      const slug = encodeURIComponent(icon.trim().toLowerCase());
+    const slug = icon && !NF_RE.test(icon)
+      ? resolveIconSlug(icon.trim().toLowerCase())
+      : null;
+    const svg = slug ? ICON_SVGS[slug] : null;
+    if (svg) {
       return (
         <span
-      className={big ? "skill-win-icon skill-ic" : "skill-icon skill-ic"}
+          className={big ? "skill-win-icon skill-ic" : "skill-icon skill-ic"}
           aria-hidden="true"
-          style={{ "--icon": `url("https://api.iconify.design/simple-icons/${slug}.svg")` } as React.CSSProperties}
+        >
+          <svg
+            viewBox={`0 0 ${svg.w} ${svg.h}`}
+            width="1em"
+            height="1em"
+            aria-hidden="true"
+            dangerouslySetInnerHTML={{ __html: svg.body }}
+          />
+        </span>
+      );
+    }
+    if (slug && /^[a-z0-9.-]{1,64}$/.test(slug)) {
+      return (
+        <span
+          className={
+            (big ? "skill-win-icon skill-ic" : "skill-icon skill-ic") + " skill-ic-remote"
+          }
+          aria-hidden="true"
+          style={{ "--icon": `url("/api/icon/${encodeURIComponent(slug)}.svg")` } as React.CSSProperties}
         />
       );
     }
@@ -349,6 +461,8 @@ export default function Skills({
       </span>
     );
   };
+
+
 
   const toggleSkm = useCallback((key: string) => {
     setOpen((prev) => {
@@ -406,32 +520,48 @@ export default function Skills({
             </h2>
           </div>
 
+          {/* labels live in the row WRAPPERS, which never translate —
+              only the .row-cards travel, so "hard skills" and "soft
+              skills" stay put while the cards pass under them */}
           <div className="skills-track" ref={trackRef}>
             <div className="skill-row" data-side="right">
-              <span className="row-label">hard skills</span>
+              <span className="row-label" data-reveal>hard skills</span>
               {skills.length === 0 ? (
                 emptyRow("hard skills")
               ) : (
                 <div
-                  className={`row-cards${skills.length < SCROLL_MIN ? " centered" : ""}`}
+                  data-row="hard"
+                  className={`row-cards${hardFits ? " centered" : ""}`}
                 >
                   {skills.map((s, i) => renderCard(s, i))}
                 </div>
               )}
             </div>
-            <div className="skill-row" data-side="left">
-              <span className="row-label">soft skills</span>
+            {/* too few soft cards to fill a scrolling row → render the row
+                OUTSIDE the traveling track so it stays pinned while the
+                hard cards pass; enough cards → it travels like the rest */}
+            {!softFits && (
+              <div className="skill-row" data-side="left">
+                <span className="row-label">soft skills</span>
+                <div className="row-cards" data-row="soft">
+                  {softSkills.map((s, i) => renderCard(s, i, true))}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {softFits && (
+            <div className="skill-row static" data-side="left">
+              <span className="row-label" data-reveal>soft skills</span>
               {softSkills.length === 0 ? (
                 emptyRow("soft skills")
               ) : (
-                <div
-                  className={`row-cards${softSkills.length < SCROLL_MIN ? " centered" : ""}`}
-                >
+                <div className="row-cards centered" data-row="soft">
                   {softSkills.map((s, i) => renderCard(s, i, true))}
                 </div>
               )}
             </div>
-          </div>
+          )}
 
           {/* horizontal travel meter — ascii bracket + pixel track, only
               visible while the horizontal scroll is active */}
@@ -444,6 +574,9 @@ export default function Skills({
           </div>
         </div>
       </div>
+
+      {/* travel room for the sticky viewport — its height is set by js */}
+      <div className="skills-scroll-space" ref={spaceRef} aria-hidden="true" />
 
       {/* mobile — same data as a tap-to-expand list, no pinned scroll */}
       <div className="skills-mobile">
@@ -496,7 +629,7 @@ export default function Skills({
             {active ? `${active.s.name}.skill` : "skill.info"}
           </span>
           <button className="pop-close" type="button" onClick={closeSkill}>
-            <span className="nf" aria-hidden="true">&#xf00d;</span> close
+            <span className="nf" aria-hidden="true">&#xf00d;</span> <span>close</span>
           </button>
         </div>
         <div className="win-body skill-win-body" data-lenis-prevent>

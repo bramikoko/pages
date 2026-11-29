@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { gsap } from "gsap";
 import type { ContactLinkData } from "@/src/components/contact";
 import type { DinoRunner, GameState } from "./dino-runner";
 
@@ -8,6 +9,125 @@ export default function Footer({ links: dbLinks = [] }: { links?: ContactLinkDat
   // defer the clock to the client — prerendering forbids `new Date()` at render
   const [year, setYear] = useState<string>("");
   useEffect(() => setYear(String(new Date().getFullYear())), []);
+
+  // ------- buried dino -------
+  // the page holds at the footer — keep scrolling and the dino simply
+  // appears. no animations: it just opens
+  const vaultRef = useRef<HTMLDivElement>(null);
+  const unlockedRef = useRef(false);
+
+  useEffect(() => {
+    const atEnd = () =>
+      window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 60;
+    let acc = 0;
+    let last = 0;
+    const openedAtRef = { current: 0 };
+    const openVault = () => {
+      unlockedRef.current = true;
+      openedAtRef.current = Date.now();
+      const vault = vaultRef.current;
+      if (!vault) return;
+      const inner = vault.querySelector<HTMLElement>(".dino-vault-inner");
+      const target = inner?.offsetHeight ?? 0;
+      const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      if (!target || reduced) {
+        vault.style.height = "auto";
+        return;
+      }
+      // smooth reveal — the height glides open; no snaps, no overshoot
+      gsap.killTweensOf(vault);
+      gsap.fromTo(
+        vault,
+        { height: vault.getBoundingClientRect().height },
+        {
+          height: target,
+          duration: 0.55,
+          ease: "power2.out",
+          onComplete: () => {
+            vault.style.height = "auto";
+          },
+        },
+      );
+    };
+    // scroll up away from the end → bury it again (it can be re-dug).
+    // the close glides too — an instant 440→0 jump is what read as jerky
+    const closeVault = () => {
+      unlockedRef.current = false;
+      acc = 0;
+      const vault = vaultRef.current;
+      if (!vault) return;
+      const current = vault.getBoundingClientRect().height;
+      const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      if (!current || reduced) {
+        vault.style.height = "0px";
+        return;
+      }
+      gsap.killTweensOf(vault);
+      gsap.fromTo(
+        vault,
+        { height: current },
+        {
+          height: 0,
+          duration: 0.45,
+          ease: "power2.inOut",
+          onComplete: () => {
+            vault.style.height = "0px";
+          },
+        },
+      );
+    };
+    const bump = (delta: number) => {
+      if (unlockedRef.current) return;
+      if (!atEnd()) {
+        acc = 0;
+        return;
+      }
+      const now = Date.now();
+      if (now - last > 3000) acc = 0;
+      last = now;
+      acc += delta;
+      // ~4 wheel notches of "nothing is happening" before it gives in
+      if (acc > 420) openVault();
+    };
+    const onWheel = (e: WheelEvent) => {
+      if (e.deltaY > 0) bump(e.deltaY);
+    };
+    // keyboard scrolling counts too — space / page down / arrow down
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code === "Space" || e.code === "PageDown" || e.code === "ArrowDown") bump(160);
+    };
+    // re-bury only once the whole footer has scrolled out of view — a
+    // small scroll up inside/around the footer must keep it open
+    const footerEl = document.querySelector<HTMLElement>("footer");
+    const onScroll = () => {
+      if (!unlockedRef.current) return;
+      if (Date.now() - openedAtRef.current < 1500) return;
+      const footerTop = footerEl?.offsetTop ?? 0;
+      // the viewport's bottom edge is above the footer's top = passed it
+      if (window.scrollY + window.innerHeight < footerTop) closeVault();
+    };
+    let touchY = 0;
+    const onTouchStart = (e: TouchEvent) => {
+      touchY = e.touches[0]?.clientY ?? 0;
+    };
+    const onTouchMove = (e: TouchEvent) => {
+      const y = e.touches[0]?.clientY ?? 0;
+      if (touchY - y > 0) bump(touchY - y);
+      touchY = y;
+    };
+    window.addEventListener("wheel", onWheel, { passive: true });
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("touchstart", onTouchStart, { passive: true });
+    window.addEventListener("touchmove", onTouchMove, { passive: true });
+    return () => {
+      window.removeEventListener("wheel", onWheel);
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("touchstart", onTouchStart);
+      window.removeEventListener("touchmove", onTouchMove);
+    };
+  }, []);
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -162,8 +282,11 @@ export default function Footer({ links: dbLinks = [] }: { links?: ContactLinkDat
         </div>
       </div>
 
-      {/* Chrome Dino game lives at the very bottom edge of the page */}
-      <div className="footer-game">
+        {/* Chrome Dino game — buried: the page holds at the footer and
+            only continued scrolling reveals it (no animations) */}
+        <div className="dino-vault" ref={vaultRef}>
+          <div className="dino-vault-inner">
+            <div className="footer-game">
         <div className="dino-wrap" ref={wrapRef}>
           <canvas ref={canvasRef} aria-label="chrome dino game" />
           {phase !== "run" && (
@@ -213,6 +336,8 @@ export default function Footer({ links: dbLinks = [] }: { links?: ContactLinkDat
               )}
             </div>
           )}
+        </div>
+          </div>
         </div>
       </div>
     </footer>

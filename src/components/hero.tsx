@@ -173,6 +173,74 @@ export default function Hero() {
     let lastX = 0;
     let hovered = false;
 
+    // shed pixel sparks BEHIND the card while dragging — they spawn at
+    // random points inside the card's current rect (z-index below the
+    // card), so the moving card reveals them: it reads as the card
+    // disintegrating into pixels along the drag path. steps() easing
+    // keeps it blocky; reduced-motion guard matches .burst-px
+    const shedPx = () => {
+      if (reduced) return;
+      if (hero.querySelectorAll(".drag-px").length > 90) return;
+      const hr = hero.getBoundingClientRect();
+      const cr = card.getBoundingClientRect();
+      // two pixels per move event — dense enough to read as a trail
+      for (let i = 0; i < 2; i++) {
+        const px = document.createElement("i");
+        px.className = "drag-px";
+        const size = 3 + Math.floor(Math.random() * 4);
+        px.style.cssText =
+          `width:${size}px;height:${size}px;` +
+          `left:${cr.left - hr.left + Math.random() * cr.width}px;` +
+          `top:${cr.top - hr.top + Math.random() * cr.height}px;`;
+        hero.appendChild(px);
+        // full brightness while drifting, quick pixel-vanish at the end
+        gsap.to(px, {
+          x: (Math.random() - 0.5) * 26,
+          y: 8 + Math.random() * 20, // settle downward like dropped pixels
+          duration: 0.9 + Math.random() * 0.7,
+          ease: "steps(6)",
+        });
+        gsap.to(px, {
+          opacity: 0,
+          duration: 0.5,
+          delay: 0.9 + Math.random() * 0.4,
+          ease: "steps(4)",
+          onComplete: () => px.remove(),
+        });
+      }
+    };
+
+    // drop burst — a ring of pixels kicks outward from behind the card
+    // when it lands, same idiom as the skills hover sparks
+    const burstPx = () => {
+      if (reduced) return;
+      const hr = hero.getBoundingClientRect();
+      const cr = card.getBoundingClientRect();
+      const cx = cr.left - hr.left + cr.width / 2;
+      const cy = cr.top - hr.top + cr.height / 2;
+      for (let i = 0; i < 12; i++) {
+        const px = document.createElement("i");
+        px.className = "drag-px";
+        const size = 2 + Math.floor(Math.random() * 3);
+        const x = cr.left - hr.left + cr.width * (0.1 + Math.random() * 0.8);
+        const y = cr.top - hr.top + cr.height * (0.1 + Math.random() * 0.8);
+        px.style.cssText =
+          `width:${size}px;height:${size}px;left:${x}px;top:${y}px;`;
+        hero.appendChild(px);
+        const dx = x - cx;
+        const dy = y - cy;
+        const len = Math.max(1, Math.hypot(dx, dy));
+        gsap.to(px, {
+          x: (dx / len) * (18 + Math.random() * 26),
+          y: (dy / len) * (18 + Math.random() * 26),
+          opacity: 0,
+          duration: 0.5 + Math.random() * 0.4,
+          ease: "steps(6)",
+          onComplete: () => px.remove(),
+        });
+      }
+    };
+
     const onHoverStart = () => {
       hovered = true;
     };
@@ -207,6 +275,8 @@ export default function Hero() {
     const onMove = (e: PointerEvent) => {
       if (!dragging) return;
       gsap.set(card, { x: ox + (e.clientX - sx), y: oy + (e.clientY - sy) });
+      // shed pixels along the drag path (throttled by chance per move)
+      if (Math.random() < 0.85) shedPx();
       // lean into the drag direction, like paper being pulled through air
       const vx = e.clientX - lastX;
       lastX = e.clientX;
@@ -221,6 +291,8 @@ export default function Hero() {
       if (!dragging) return;
       dragging = false;
       card.classList.remove("dragging");
+      // landing kicks a ring of pixels out from behind the card
+      burstPx();
       // drop it back with a springy settle
       gsap.to(card, {
         scale: 1,

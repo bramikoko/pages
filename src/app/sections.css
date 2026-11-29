@@ -5,7 +5,18 @@
   left: 0;
   right: 0;
   z-index: 60;
-  background: var(--nav-bg);
+  /* glassmorphism — the backdrop blur is the effect; only a light tint
+     keeps nav text legible over the animated ascii canvas behind it.
+     square corners, monochrome tint and the hard ink border stay */
+  /* glassmorphism — the backdrop blur is the effect; only a light tint
+     keeps nav text legible over the animated ascii canvas behind it.
+     square corners, monochrome tint and the hard ink border stay.
+     NOTE: do not add -webkit-backdrop-filter alongside this — the css
+     pipeline (lightningcss) merge-drops both when they share a rule,
+     leaving the nav with no blur at all. unprefixed covers all modern
+     browsers; ancient safari just keeps the tint. */
+  background: var(--nav-glass);
+  backdrop-filter: blur(16px) saturate(1.1);
   border-bottom: 1px solid var(--ink);
 }
 
@@ -178,7 +189,12 @@
   position: fixed;
   inset: 0;
   z-index: 70;
-  background: var(--bg);
+  /* fullscreen mobile menu — flat tint, no frost: the blur was removed
+     by request. without the frost the tint has to carry readability on
+     its own, so it uses --menu-solid (far more opaque than the bar) —
+     the ascii canvas only faintly shows through. theme-aware via the
+     token, so light mode gets its own value */
+  background: var(--menu-solid);
   visibility: hidden;
   display: flex;
   flex-direction: column;
@@ -435,6 +451,16 @@
   z-index: 20;
 }
 
+/* drag shed pixels — spawned BEHIND the card (z-index 4 vs card 5/20)
+   inside its rect: the moving card reveals them, so dragging reads as
+   the card disintegrating into pixel squares along its path */
+.drag-px {
+  position: absolute;
+  z-index: 4;
+  pointer-events: none;
+  background: var(--ink);
+}
+
 .gh-card > img {
   width: 100%;
   height: 100%;
@@ -534,7 +560,11 @@
   left: 0;
   right: 0;
   border-top: 1px solid var(--line);
-  background: var(--bg);
+  /* frosted strip — the animated ascii canvas shows through blurred,
+     same glass family as the navbar/menu. unprefixed backdrop-filter
+     only (see .nav merge-drop note) */
+  background: var(--menu-glass);
+  backdrop-filter: blur(16px) saturate(1.1);
   overflow: hidden;
   white-space: nowrap;
   padding: 0.55rem 0;
@@ -554,6 +584,12 @@
   padding: 9rem 0;
   border-top: 1px solid var(--line);
   z-index: 1;
+  /* dim glass — the about text was blending into the animated ascii
+     pattern behind it; the tint + a real frost (14px, same as the nav
+     and the panels) turns the pattern into a soft dim wash so the text
+     reads. same glass family as the rest of the site */
+  background: var(--panel-glass);
+  backdrop-filter: blur(14px) saturate(1.1);
 }
 
 .about-grid {
@@ -705,11 +741,38 @@
   letter-spacing: 0.1em;
   box-shadow: 3px 3px 0 0 var(--paper-ink);
   transition: transform 0.15s steps(3), box-shadow 0.15s steps(3);
+  /* same fill-sweep idiom, in the drawer's paper palette */
+  position: relative;
+  overflow: hidden;
+}
+
+.drawer-close::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--paper-ink);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 0.28s steps(6);
+}
+
+.drawer-close > * {
+  position: relative;
+  z-index: 1;
+  transition: color 0.28s steps(6);
 }
 
 .drawer-close:hover {
   transform: translate(-1px, -1px);
   box-shadow: 5px 5px 0 0 var(--paper-ink);
+}
+
+.drawer-close:hover::before {
+  transform: scaleX(1);
+}
+
+.drawer-close:hover > * {
+  color: var(--paper);
 }
 
 .drawer-close:active {
@@ -848,6 +911,19 @@
   border-bottom: 1px solid var(--line);
 }
 
+/* a long head title must never push the close button out of the popup
+   (it did — the address text shoved the button past the right edge) */
+.project-pop-head .drawer-title {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.project-pop-head .pop-close {
+  flex-shrink: 0;
+}
+
 .drawer-end {
   border-top: 1px solid var(--paper-ink);
   padding: 2rem 1.4rem 2.4rem;
@@ -910,11 +986,38 @@
   letter-spacing: 0.1em;
   box-shadow: 3px 3px 0 0 var(--ink);
   transition: transform 0.15s steps(3), box-shadow 0.15s steps(3);
+  /* .btn fill-sweep idiom — ink layer wipes in from the left on hover */
+  position: relative;
+  overflow: hidden;
+}
+
+.pop-close::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--ink);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 0.28s steps(6);
+}
+
+.pop-close > * {
+  position: relative;
+  z-index: 1;
+  transition: color 0.28s steps(6);
 }
 
 .pop-close:hover {
   transform: translate(-1px, -1px);
   box-shadow: 5px 5px 0 0 var(--ink);
+}
+
+.pop-close:hover::before {
+  transform: scaleX(1);
+}
+
+.pop-close:hover > * {
+  color: var(--bg);
 }
 
 .pop-close:active {
@@ -929,6 +1032,16 @@
   background: var(--paper);
 }
 
+/* skill-card hover sparks — pixel squares spawned BEHIND the card in
+   the .row-cards layer (z-index 0, card is 1): they start under the
+   opaque card and only show as they travel out past its edges */
+.skill-spark {
+  position: absolute;
+  z-index: 0;
+  pointer-events: none;
+  background: var(--ink);
+}
+
 /* ============ skills (horizontal scroll) ============ */
 .skills {
   border-top: 1px solid var(--line);
@@ -938,6 +1051,11 @@
 
 .skills-viewport {
   overflow: hidden;
+  /* sticky instead of ScrollTrigger pin — the browser handles the stick,
+     so entering and leaving the section cannot snap on fast scrolls;
+     the travel room comes from a spacer sibling set from js */
+  position: sticky;
+  top: 0;
 }
 
 .skills-stage {
@@ -954,13 +1072,62 @@
   margin: 0 auto 2rem;
 }
 
+/* horizontal travel meter — ascii bracket + pixel track; fades in only
+   while the horizontal scroll is active */
+.skills-progress {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  margin: 2.2rem auto 0;
+  width: max-content;
+  opacity: 0;
+  visibility: hidden;
+}
+
+.skills-progress .bracket {
+  font-family: var(--mono);
+  font-size: 1.05rem;
+  line-height: 1;
+  color: var(--ink);
+}
+
+.skills-progress .track {
+  position: relative;
+  width: 220px;
+  height: 10px;
+  overflow: hidden;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10'%3E%3Crect x='0' y='0' width='1' height='1' fill='%23202020'/%3E%3C/svg%3E");
+  border: 1px solid var(--line2);
+}
+
+.skills-progress .track i {
+  position: absolute;
+  inset: 0;
+  background: var(--ink);
+  transform: scaleX(0);
+  transform-origin: left;
+}
+
 .skills-track {
   display: flex;
   flex-direction: column;
   gap: 2rem;
   padding: 0 1.5rem;
+  width: 100%;
+}
+
+/* the card rows travel; the row wrappers (with their labels) do not.
+   content-width rows so each row's own overflow is measurable */
+.skills-track .row-cards {
   width: max-content;
+  align-self: flex-start;
   will-change: transform;
+}
+
+/* travel room for the sticky viewport — height set from js */
+.skills-scroll-space {
+  width: 100%;
 }
 
 .skill-row {
@@ -969,22 +1136,53 @@
   gap: 0.8rem;
 }
 
-.row-label {
-  font-size: 0.68rem;
-  letter-spacing: 0.18em;
-  color: var(--ink-faint);
-  text-transform: lowercase;
-  text-align: center;
-}
-
-.row-label::before {
-  content: "▸ ";
+/* soft row pinned to the stage — rendered outside the track when it
+   has too few cards to travel */
+.skill-row.static {
+  margin-top: 2rem;
+  padding: 0 1.5rem;
+  width: 100%;
 }
 
 .row-cards {
   display: flex;
   gap: 1.25rem;
   align-items: flex-start;
+  /* stacking anchor for the hover sparks — they spawn in this layer so
+     they emerge from BEHIND the cards */
+  position: relative;
+}
+
+/* rows under the scroll threshold sit centered in the viewport —
+   `safe center` keeps the first card reachable when the row overflows */
+.row-cards.centered {
+  width: 100%;
+  justify-content: center;
+  justify-content: safe center;
+}
+
+/* the hard label sits outside the traveling track, above it */
+/* travel room for the sticky viewport — height set from js */
+/* soft row pinned to the stage — when there are too few soft skills to
+   fill a scrolling row it renders OUTSIDE the traveling track and never
+   moves while the hard cards pass; the margin replaces the track gap
+   and the padding mirrors the track's side padding */
+.row-label {
+  font-size: 0.68rem;
+  letter-spacing: 0.18em;
+  color: var(--ink-dim);
+  text-transform: lowercase;
+  text-align: center;
+  /* solid chip — faint text floating on the animated ascii background
+     was unreadable, so the label sits on its own surface */
+  align-self: center;
+  background: var(--bg);
+  border: 1px solid var(--line2);
+  padding: 0.3rem 0.7rem;
+}
+
+.row-label::before {
+  content: "▸ ";
 }
 
 .skill-card.soft {
@@ -992,18 +1190,62 @@
   background: var(--bg3);
 }
 
-/* rows under the scroll threshold sit centered in the viewport */
-.row-cards.centered {
-  justify-content: center;
-}
-
-/* empty-state blocks — drawers and skill rows when the db has no rows yet */
+/* rows under the scroll threshold sit centered in the viewport —
+   `safe center` keeps the left cards reachable when the row overflows
+   narrow viewports instead of clipping both sides */
+/* empty-state blocks — drawers and skill rows when the db has no rows yet.
+   the skills one is shaped like a real skill card (same width, height,
+   border and offset shadow) so the row keeps its rhythm when empty */
 .drawer-empty,
 .skill-row-empty {
   border: 1px dashed var(--line2);
   padding: 2rem 1.5rem;
   text-align: center;
   color: var(--ink-dim);
+  /* frosted — same glass family but tuned dark to sit next to the real
+     content surfaces (--bg2); the ascii behind stays a soft wash
+     instead of fighting the "no content" message */
+  background: var(--empty-glass);
+  backdrop-filter: blur(12px) saturate(1.1);
+}
+
+/* the skills empty state wears the full card shape — wider than a real
+   card so the message breathes, text centred */
+.skill-row-empty {
+  /* desktop: a centred card, wider than a real skill card so the
+     message breathes. mobile/tablet override to full column width */
+  align-self: center;
+  margin-inline: auto;
+  border-style: solid;
+  width: 440px;
+  height: 176px; /* the mid card's height */
+  padding: 1rem 1.4rem;
+  text-align: center;
+  box-shadow: 4px 4px 0 0 var(--line2);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 0.2rem;
+}
+
+.skill-row-empty .empty-title {
+  margin: 0;
+}
+
+.skill-row-empty .small {
+  margin: 0;
+}
+
+/* inside the paper drawers the glass would read wrong — keep them flat.
+   same for the blog/contact panels: their rows are transparent on the
+   panel's own frost, so the empty state stays transparent too and the
+   panel's blur shows through exactly like the content state */
+.drawer .drawer-empty,
+.blog-panel .drawer-empty,
+.contact-panel .drawer-empty {
+  background: transparent;
+  backdrop-filter: none;
 }
 
 .empty-title {
@@ -1081,10 +1323,6 @@
   color: var(--ink-faint);
 }
 
-.skill-card.soft:hover {
-  background: var(--hover-wash);
-}
-
 /* skill modal — reuses the blog window chrome */
 .skill-win {
   width: min(560px, 92vw);
@@ -1153,44 +1391,11 @@
 
 /* horizontal travel meter — ascii brackets, pixel-dot empty track,
    solid white blocky fill; only visible while the pin is active */
-.skills-progress {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.45rem;
-  margin: 2.2rem auto 0;
-  width: max-content;
-  opacity: 0;
-  visibility: hidden;
-}
-
-.skills-progress .bracket {
-  font-family: var(--mono);
-  font-size: 1.05rem;
-  line-height: 1;
-  color: var(--ink);
-}
-
-.skills-progress .track {
-  position: relative;
-  width: 220px;
-  height: 10px;
-  overflow: hidden;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8'%3E%3Crect x='0' y='0' width='3' height='3' fill='%23ffffff' fill-opacity='0.14'/%3E%3Crect x='4' y='4' width='3' height='3' fill='%23ffffff' fill-opacity='0.08'/%3E%3C/svg%3E");
-  border: 1px solid var(--line2);
-}
-
-.skills-progress .track i {
-  position: absolute;
-  inset: 0;
-  background: var(--ink);
-  transform: scaleX(0);
-  transform-origin: left;
-}
-
 .skill-card {
   border: 1px solid var(--line2);
-  background: var(--bg3);
+  /* bg2, not bg3 — the cards sat too gray against the near-black page;
+     the border + offset shadow still keep them defined */
+  background: var(--bg2);
   padding: 1rem 1.1rem;
   width: 300px;
   flex-shrink: 0;
@@ -1198,8 +1403,12 @@
   color: var(--ink);
   cursor: pointer;
   position: relative;
+  z-index: 1; /* above the .skill-spark layer behind the cards */
   overflow: hidden;
-  transition: border-color 0.2s steps(4);
+  /* hard offset shadow = the 3d paper-cutout lift; it grows on hover
+     like the .btn idiom (steps easing, no smooth ramps) */
+  box-shadow: 4px 4px 0 0 var(--line2);
+  transition: border-color 0.2s steps(4), box-shadow 0.16s steps(3);
 }
 
 /* irregular bento heights */
@@ -1209,6 +1418,12 @@
 
 .skill-card:hover {
   border-color: var(--ink);
+  box-shadow: 8px 8px 0 0 var(--line2);
+  /* frosted glass — same idiom as the blog rows: light tint + backdrop
+     blur over the ascii canvas. unprefixed backdrop-filter only — see
+     the .nav merge-drop note */
+  background: var(--row-hover);
+  backdrop-filter: blur(14px) saturate(1.1);
 }
 
 .skill-icon {
@@ -1217,13 +1432,28 @@
   color: var(--ink-dim);
 }
 
-/* simple-icons slug rendered as a mask — currentColor keeps it on-theme */
+/* simple-icons rendered as an inline svg inside the span — the path
+   bodies use fill="currentColor", so the glyph follows the theme color
+   with no mask and no network request */
 .skill-ic {
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.skill-ic svg {
+  display: block;
+}
+
+/* slugs not embedded yet render through /api/icon/<slug>.svg as a css
+   mask — the server fetches once and caches, so a brand-new cms skill
+   shows its icon immediately. same currentColor treatment as the
+   embedded path, just via the mask. NOTE: unprefixed mask only — see
+   the .nav merge-drop note */
+.skill-ic-remote {
   width: 1em;
   height: 1em;
   background: currentColor;
-  -webkit-mask: var(--icon) center / contain no-repeat;
   mask: var(--icon) center / contain no-repeat;
 }
 
@@ -1253,6 +1483,19 @@
   inset: 1px auto 1px 1px;
   background: var(--ink-dim);
   width: 0%;
+  /* fill when the section is marked .seen (IntersectionObserver, no
+     ScrollTrigger) — smooth glide, always fires before the pin */
+  transition: width 0.9s cubic-bezier(0.22, 1, 0.36, 1) 0.15s;
+}
+
+.skills.seen .skill-bar i {
+  width: var(--pct, 0%);
+}
+
+html.reduced-motion .skill-bar i,
+html.no-js .skill-bar i {
+  transition: none;
+  width: var(--pct, 0%);
 }
 
 .skills-hint {
@@ -1274,19 +1517,78 @@
   z-index: 1;
 }
 
+/* the list framed as an os window panel — same chrome as the blog
+   reader and the skill modal, so the whole blog reads as one system.
+   blocky offset shadow per the design system (.blocky idiom) */
+.blog-panel,
+.contact-panel {
+  margin-top: 2.5rem;
+  border: 1px solid var(--line2);
+  /* slightly translucent so the ascii canvas faintly shows through —
+     this is what gives the row-hover backdrop blur something to frost.
+     text stays fully readable: the tint dims the pattern hard. frost
+     strength matches the about section (14px) */
+  background: var(--panel-glass);
+  backdrop-filter: blur(14px) saturate(1.1);
+  box-shadow: 8px 8px 0 0 var(--line2);
+  transition: transform 0.16s steps(3), box-shadow 0.16s steps(3);
+}
+
+.blog-panel:hover,
+.contact-panel:hover {
+  transform: translate(-2px, -2px);
+  box-shadow: 11px 11px 0 0 var(--line2);
+}
+
+.blog-panel-bar,
+.contact-panel-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.7rem 1.1rem;
+  border-bottom: 1px solid var(--line2);
+}
+
+.blog-panel-title,
+.contact-panel-title {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  font-size: 0.72rem;
+  letter-spacing: 0.1em;
+  color: var(--ink-dim);
+}
+
+.blog-panel-title .nf,
+.contact-panel-title .nf {
+  color: var(--ink);
+}
+
+.blog-panel-meta,
+.contact-panel-meta {
+  font-size: 0.66rem;
+  letter-spacing: 0.12em;
+  color: var(--ink-faint);
+}
+
+/* rows as file entries: index, date, title+excerpt, go arrow — sitting
+   on the panel's frosted surface (the panel is slightly translucent so
+   the ascii canvas faintly shows through and the hover blur has
+   something to frost). hover = light glass band, same treatment as the
+   navbar. NOTE: unprefixed backdrop-filter only — pairing it with the
+   -webkit- alias makes the css pipeline merge-drop both (see .nav) */
 .blog-list {
-  border-top: 1px solid var(--line);
+  border-top: 0;
 }
 
 .blog-row {
   display: grid;
-  grid-template-columns: 110px 1fr auto;
-  gap: 1.5rem;
+  grid-template-columns: 52px 100px 1fr auto;
+  gap: 1.4rem;
   align-items: baseline;
-  padding: 1.4rem 0.5rem;
+  padding: 1.4rem 1.2rem;
   border-bottom: 1px solid var(--line);
   cursor: pointer;
-  transition: background 0.2s steps(4);
   text-align: left;
   width: 100%;
   background: transparent;
@@ -1294,10 +1596,22 @@
   border-right: 0;
   border-top: 0;
   color: var(--ink);
+  position: relative;
+}
+
+.blog-row:last-child {
+  border-bottom: 0;
 }
 
 .blog-row:hover {
-  background: var(--bg3);
+  background: var(--row-hover);
+  backdrop-filter: blur(14px) saturate(1.1);
+}
+
+.blog-index {
+  font-size: 0.7rem;
+  letter-spacing: 0.1em;
+  color: var(--ink-faint);
 }
 
 .blog-date {
@@ -1307,24 +1621,29 @@
 }
 
 .blog-title {
+  display: block;
   font-size: 1.3rem;
   font-weight: 700;
   letter-spacing: -0.01em;
 }
 
 .blog-excerpt {
+  display: block;
   font-size: 0.75rem;
+  line-height: 1.65;
   color: var(--ink-dim);
-  margin-top: 0.35rem;
-  max-width: 40rem;
+  margin-top: 0.4rem;
+  max-width: 46rem;
 }
 
-.blog-row .nf {
+.blog-row .blog-go {
   color: var(--ink-faint);
+  transition: color 0.2s steps(3), transform 0.2s steps(3);
 }
 
-.blog-row:hover .nf {
+.blog-row:hover .blog-go {
   color: var(--ink);
+  transform: translate(2px, -2px);
 }
 
 .blog-actions {
@@ -1520,6 +1839,12 @@ h2.h-display,
   gap: 1.25rem;
   z-index: 1;
   pointer-events: none;
+  /* the frost lives HERE, not on the cards: this element's mask-image
+     makes it a backdrop root, so backdrop-filter on the cards inside
+     would be a no-op (they can't see the canvas past the mask). the
+     element's own blur samples the canvas fine, and the mask fades the
+     frost at the edges for free. unprefixed only (see .nav note) */
+  backdrop-filter: blur(12px) saturate(1.1);
   -webkit-mask-image: linear-gradient(
     90deg,
     transparent,
@@ -1557,6 +1882,9 @@ h2.h-display,
 .t-marquee .testi-card {
   width: 360px;
   opacity: 0.42;
+  /* translucent only — the frost comes from .t-backdrop's blur showing
+     through; a backdrop-filter here would be a no-op under the mask */
+  background: var(--row-hover);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1569,9 +1897,19 @@ h2.h-display,
   width: min(540px, 92%);
   margin: 3rem auto 0;
   border: 1px solid var(--ink);
-  background: var(--bg2);
+  /* frosted glass — the two marquee card rivers behind the form show
+     through blurred instead of being hidden by a solid surface.
+     unprefixed backdrop-filter only (see .nav merge-drop note) */
+  background: var(--form-glass);
+  backdrop-filter: blur(14px) saturate(1.1);
   padding: 1.5rem;
   box-shadow: 8px 8px 0 0 var(--line);
+  transition: transform 0.16s steps(3), box-shadow 0.16s steps(3);
+}
+
+.testi-form:hover {
+  transform: translate(-2px, -2px);
+  box-shadow: 11px 11px 0 0 var(--line);
 }
 
 .testi-form h3 {
@@ -1627,6 +1965,16 @@ h2.h-display,
   font-size: 0.7rem;
   margin-top: 0.8rem;
   min-height: 1.2em;
+}
+
+/* when there IS a status (e.g. "// form offline"), it sits in a small
+   frosted chip — same family as the empty states; :empty keeps the
+   resting layout clean */
+.form-status:not(:empty) {
+  display: inline-block;
+  padding: 0.35rem 0.6rem;
+  background: var(--row-hover);
+  backdrop-filter: blur(12px) saturate(1.1);
 }
 
 .form-status.ok { color: var(--ink); }
@@ -1688,7 +2036,7 @@ h2.h-display,
 .contact-links {
   display: flex;
   flex-direction: column;
-  border-top: 1px solid var(--line);
+  /* the panel bar's bottom border closes the top — no extra rule */
 }
 
 /* shown when the database has no links yet — reuses .drawer-empty,
@@ -1702,11 +2050,15 @@ h2.h-display,
   display: flex;
   align-items: center;
   gap: 0.85rem;
-  padding: 1.4rem 1rem;
+  padding: 1.4rem 1.2rem;
   border-bottom: 1px solid var(--line);
   overflow: hidden;
   font-size: clamp(1rem, 2.4vw, 1.6rem);
   font-weight: 700;
+}
+
+.contact-link:last-child {
+  border-bottom: 0;
 }
 
 .contact-link .fill {
@@ -1791,6 +2143,14 @@ html:not([data-theme="light"]) .dino-wrap canvas {
   filter: invert(1);
 }
 
+/* easter egg vault — the dino game is buried below the footer: the page
+   holds at the end and only continued scrolling reveals it */
+.dino-vault {
+  /* collapsed until unlock — opens with no animation, it just appears */
+  height: 0;
+  overflow: hidden;
+}
+
 .dino-overlay {
   position: absolute;
   inset: 0;
@@ -1855,6 +2215,7 @@ html:not([data-theme="light"]) .dino-wrap canvas {
   padding: 1rem 0;
   display: flex;
   justify-content: space-between;
+  align-items: center; /* copyright sits vertically centered, left side */
   gap: 1rem;
   font-size: 0.66rem;
   color: var(--ink-faint);
@@ -1908,7 +2269,7 @@ html:not([data-theme="light"]) .dino-wrap canvas {
   }
 }
 
-/* mobile skills — a tap-to-expand list instead of the pinned horizontal
+/* mobile skills — a tap-to-expand list instead of the horizontal
    stage; same data, no scroll gymnastics */
 .skills-mobile {
   display: none;
@@ -1928,11 +2289,20 @@ html:not([data-theme="light"]) .dino-wrap canvas {
 }
 
 .skm-item {
-  border-top: 1px solid var(--line);
+  border: 1px solid var(--line2);
+  /* frosted glass — the animated ascii canvas shows through blurred,
+     same treatment as the empty states. unprefixed backdrop-filter
+     only (see .nav merge-drop note) */
+  background: var(--row-hover);
+  backdrop-filter: blur(12px) saturate(1.1);
+  padding: 0 1rem;
+  margin-bottom: 0.8rem;
+  /* hard offset shadow, same family as the panels */
+  box-shadow: 4px 4px 0 0 var(--line2);
 }
 
-.skm-item:last-child {
-  border-bottom: 1px solid var(--line);
+.skm-item.open {
+  border-color: var(--ink-dim);
 }
 
 .skm-head {
@@ -1940,7 +2310,7 @@ html:not([data-theme="light"]) .dino-wrap canvas {
   align-items: center;
   gap: 0.9rem;
   width: 100%;
-  padding: 1.05rem 0;
+  padding: 1.05rem 0.2rem;
   background: none;
   border: 0;
   font-family: var(--mono);
@@ -1990,7 +2360,7 @@ html:not([data-theme="light"]) .dino-wrap canvas {
 }
 
 .skm-inner {
-  padding: 0 0 1.2rem 2.3rem;
+  padding: 0 0.4rem 1.2rem 1.3rem;
 }
 
 .skm-inner .skill-bar {
@@ -2033,6 +2403,14 @@ html:not([data-theme="light"]) .dino-wrap canvas {
     display: none;
   }
 
+  /* solid black bar on mobile — no glass on the hamburger navbar: the
+     full-width ascii canvas behind a narrow bar reads as noise, so the
+     bar just sits flat on --bg. border stays */
+  .nav {
+    background: var(--bg);
+    backdrop-filter: none;
+  }
+
   /* the cta lives inside the fullscreen menu on mobile */
   .nav-cta {
     display: none;
@@ -2040,15 +2418,31 @@ html:not([data-theme="light"]) .dino-wrap canvas {
 
   .nav-burger {
     display: flex;
-    /* keep the bars clear of curved screen edges / safe areas */
+    /* solid black — same token as the bar, so the button can never
+       read as a window onto the ascii canvas, even if the nav bg ever
+       goes back to glass */
+    background: var(--bg);
+    /* bars stay centred in the button: the old one-sided 20px nudge
+       pushed them left of centre. safe-area insets on BOTH sides keep
+       the bars clear of curved screen edges without the lopsided look */
     width: 74px;
-    padding-right: 20px;
+    padding-left: max(14px, env(safe-area-inset-left));
+    padding-right: max(14px, env(safe-area-inset-right));
   }
 
-  /* the pinned horizontal stage only makes sense with a wide viewport */
+  /* the horizontal stage only makes sense with a wide viewport */
   .skills-viewport,
+  .skills-scroll-space,
   .skills-progress {
     display: none;
+  }
+
+  /* the empty-state card follows its container on every screen —
+     full width of the accordion column, height follows the content */
+  .skill-row-empty {
+    width: 100%;
+    height: auto;
+    min-height: 150px;
   }
 
   .skills-mobile {
@@ -2085,10 +2479,20 @@ html:not([data-theme="light"]) .dino-wrap canvas {
 
   .blog-row {
     grid-template-columns: 1fr auto;
+    padding: 1.2rem 0.9rem;
+  }
+
+  .blog-index {
+    display: none;
   }
 
   .blog-date {
     grid-column: 1 / -1;
+  }
+
+  .blog-panel,
+  .contact-panel {
+    box-shadow: 5px 5px 0 0 var(--line2);
   }
 }
 
@@ -2126,12 +2530,13 @@ html:not([data-theme="light"]) .dino-wrap canvas {
      pieces can be ordered independently */
   .footer-bottom {
     flex-direction: column;
-    align-items: stretch;
+    align-items: center;
     gap: 0.9rem;
   }
 
   .footer-bottom > span {
     order: 1;
+    text-align: center;
   }
 
   .footer-right {
