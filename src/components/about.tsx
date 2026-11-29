@@ -258,7 +258,7 @@ export default function About({
             <span className="nf" aria-hidden="true">&#xf0c9;</span> my works
           </span>
           <button className="drawer-close" type="button" onClick={() => closeDrawer("works")}>
-            <span className="nf" aria-hidden="true">&#xf00d;</span> close
+            <span className="nf" aria-hidden="true">&#xf00d;</span> <span>close</span>
           </button>
         </div>
         <div className="drawer-body" data-lenis-prevent>
@@ -321,7 +321,7 @@ export default function About({
             <span className="nf" aria-hidden="true">&#xf19d;</span> more about me
           </span>
           <button className="drawer-close" type="button" onClick={() => closeDrawer("about")}>
-            <span className="nf" aria-hidden="true">&#xf00d;</span> close
+            <span className="nf" aria-hidden="true">&#xf00d;</span> <span>close</span>
           </button>
         </div>
         <div className="drawer-body" data-lenis-prevent>
@@ -369,10 +369,10 @@ export default function About({
       >
         <div className="project-pop-head">
           <span className="drawer-title">
-            <span className="nf" aria-hidden="true">&#xf08e;</span> {project?.id ?? ""}
+            <span className="nf" aria-hidden="true">&#xf08e;</span> {project?.title ?? ""}
           </span>
           <button className="pop-close" type="button" onClick={closeProject}>
-            <span className="nf" aria-hidden="true">&#xf00d;</span> close
+            <span className="nf" aria-hidden="true">&#xf00d;</span> <span>close</span>
           </button>
         </div>
         {project && (
@@ -408,10 +408,10 @@ export default function About({
       >
         <div className="project-pop-head">
           <span className="drawer-title">
-            <span className="nf" aria-hidden="true">&#xf19d;</span> {exp?.place ?? ""}
+            <span className="nf" aria-hidden="true">&#xf19d;</span> {exp?.title ?? ""}
           </span>
           <button className="pop-close" type="button" onClick={closeExp}>
-            <span className="nf" aria-hidden="true">&#xf00d;</span> close
+            <span className="nf" aria-hidden="true">&#xf00d;</span> <span>close</span>
           </button>
         </div>
         {exp && (

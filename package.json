@@ -1,7 +1,9 @@
 {
   "private": true,
   "scripts": {
+    "predev": "bun scripts/fetch-icons.mjs || true",
     "dev": "next dev",
+    "prebuild": "bun scripts/fetch-icons.mjs || true",
     "build": "next build",
     "start": "next start",
     "lint": "eslint ."

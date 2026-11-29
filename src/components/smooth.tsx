@@ -36,44 +36,51 @@ export default function SmoothScroll({ children }: { children: ReactNode }) {
 
     let disposed = false;
     (async () => {
-      const LocomotiveScroll = (await import("locomotive-scroll")).default;
-      if (disposed) return;
+      try {
+        const LocomotiveScroll = (await import("locomotive-scroll")).default;
+        if (disposed) return;
 
-      const scroll = new LocomotiveScroll({
-        lenisOptions: {
-          lerp: 0.11,
-          wheelMultiplier: 1,
-          smoothWheel: true,
-        },
-        scrollCallback: () => {
-          ScrollTrigger.update();
-        },
-        initCustomTicker: (render) => {
-          gsap.ticker.add(render);
-        },
-        destroyCustomTicker: (render) => {
-          gsap.ticker.remove(render);
-        },
-      });
+        const scroll = new LocomotiveScroll({
+          lenisOptions: {
+            lerp: 0.11,
+            wheelMultiplier: 1,
+            smoothWheel: true,
+          },
+          scrollCallback: () => {
+            ScrollTrigger.update();
+          },
+          initCustomTicker: (render) => {
+            gsap.ticker.add(render);
+          },
+          destroyCustomTicker: (render) => {
+            gsap.ticker.remove(render);
+          },
+        });
 
-      window.__loco = {
-        scrollTo: (target, opts) => {
-          scroll.scrollTo(target as never, {
-            offset: -56,
-            ...opts,
-          });
-        },
-        stop: () => scroll.stop(),
-        start: () => scroll.start(),
-      };
+        window.__loco = {
+          scrollTo: (target, opts) => {
+            scroll.scrollTo(target as never, {
+              offset: -56,
+              ...opts,
+            });
+          },
+          stop: () => scroll.stop(),
+          start: () => scroll.start(),
+        };
 
-      destroy = () => {
-        scroll.destroy();
-        window.__loco = undefined;
-      };
+        destroy = () => {
+          scroll.destroy();
+          window.__loco = undefined;
+        };
 
-      setupGlobalEffects();
-      ScrollTrigger.refresh();
+        setupGlobalEffects();
+        ScrollTrigger.refresh();
+      } catch {
+        // smooth scroll failed to boot (import/network error) — fall back
+        // to the no-js path so [data-reveal] text stays visible instead of
+        // being hidden forever by the css default
+        document.documentElement.classList.add("no-js");
+      }
     })();
 
     return () => {
@@ -90,20 +97,45 @@ export default function SmoothScroll({ children }: { children: ReactNode }) {
 /* ------------------------------------------------------------------ */
 
 function setupGlobalEffects() {
-  // 1. scroll reveals — anything with [data-reveal] rises in fluidly
+  // 1. scroll reveals — anything with [data-reveal] rises in fluidly.
+  //     the reveal tween is shared so the mutation observer below can
+  //     reuse the exact same motion for content added after load
+  const revealEls = (els: Element[]) =>
+    gsap.to(els, {
+      opacity: 1,
+      y: 0,
+      duration: 0.9,
+      ease: "power3.out",
+      stagger: 0.09,
+      overwrite: true,
+    });
+
   ScrollTrigger.batch("[data-reveal]", {
     start: "top 88%",
     once: true,
-    onEnter: (els) =>
-      gsap.to(els, {
-        opacity: 1,
-        y: 0,
-        duration: 0.9,
-        ease: "power3.out",
-        stagger: 0.09,
-        overwrite: true,
-      }),
+    onEnter: revealEls,
   });
+
+  // 1a. content added AFTER load — admin save → revalidate → new rows,
+  //     react fast-refresh, cms-driven lists — would never be collected
+  //     by the batch above and would sit invisible forever. watch the
+  //     dom and hand fresh [data-reveal] nodes to the same reveal flow
+  const seen = new WeakSet<Element>();
+  document.querySelectorAll("[data-reveal]").forEach((el) => seen.add(el));
+  const mo = new MutationObserver(() => {
+    const fresh = [...document.querySelectorAll("[data-reveal]")].filter(
+      (el) => !seen.has(el),
+    );
+    if (!fresh.length) return;
+    fresh.forEach((el) => seen.add(el));
+    ScrollTrigger.batch(fresh, {
+      start: "top 88%",
+      once: true,
+      onEnter: revealEls,
+    });
+    ScrollTrigger.refresh();
+  });
+  mo.observe(document.body, { childList: true, subtree: true });
 
   // 1b. parallax drift — [data-parallax="8"] floats the element as you scroll
   //     (amounts are amplified so the depth actually reads)
