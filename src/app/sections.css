@@ -451,6 +451,14 @@
   z-index: 20;
 }
 
+/* while the card is being dragged its section is lifted above every
+   other section — the card sits inside .hero (a z-index 1 stacking
+   context) and could otherwise never paint over .about's frosted
+   background. 30 keeps it below the nav (60) and the drawers (70+) */
+.hero.dragging-card {
+  z-index: 30;
+}
+
 /* drag shed pixels — spawned BEHIND the card (z-index 4 vs card 5/20)
    inside its rect: the moving card reveals them, so dragging reads as
    the card disintegrating into pixel squares along its path */
