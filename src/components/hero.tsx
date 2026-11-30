@@ -261,8 +261,14 @@ export default function Hero() {
       const curY = gsap.getProperty(card, "y") as number;
       ox = typeof cur === "number" ? cur : 0;
       oy = typeof curY === "number" ? curY : 0;
-      // pick the card up: lift, deepen the shadow, kill the idle tilt
+      // pick the card up: lift, deepen the shadow, kill the idle tilt.
+      // the card lives inside .hero (z-index 1) and can never escape
+      // that stacking context — .about has the same z-index but paints
+      // later, so it covered the card mid-drag. raising the hero itself
+      // while dragging lets the card travel over any section; z-index 30
+      // stays below the nav (60) and the drawers
       card.classList.add("dragging");
+      root.current?.classList.add("dragging-card");
       gsap.to(card, {
         scale: 1.05,
         rotationX: 0,
@@ -291,6 +297,7 @@ export default function Hero() {
       if (!dragging) return;
       dragging = false;
       card.classList.remove("dragging");
+      root.current?.classList.remove("dragging-card");
       // landing kicks a ring of pixels out from behind the card
       burstPx();
       // drop it back with a springy settle
