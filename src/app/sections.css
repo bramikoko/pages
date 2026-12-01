@@ -1762,6 +1762,11 @@ h2.h-display,
   padding: 9rem 0;
   border-top: 1px solid var(--line);
   z-index: 1;
+  /* same dim glass as .about — full bleed across the whole section:
+     the ascii canvas behind becomes a soft dim wash so the section
+     reads like the rest, instead of sitting raw on the pattern */
+  background: var(--panel-glass);
+  backdrop-filter: blur(14px) saturate(1.1);
 }
 
 .testi-grid {
@@ -1967,6 +1972,17 @@ h2.h-display,
 .field textarea:focus {
   outline: none;
   border-color: var(--ink);
+}
+
+/* the submit sits centred under the fields — left-aligned it looked
+   off-balance against the full-width inputs above it */
+.testi-form .btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  margin: 1.2rem auto 0;
+  width: 100%;
 }
 
 .form-status {
