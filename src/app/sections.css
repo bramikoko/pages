@@ -1762,11 +1762,6 @@ h2.h-display,
   padding: 9rem 0;
   border-top: 1px solid var(--line);
   z-index: 1;
-  /* same dim glass as .about — the ascii canvas behind becomes a soft
-     dim wash so the section reads like the rest, instead of sitting
-     raw on the animated pattern */
-  background: var(--panel-glass);
-  backdrop-filter: blur(14px) saturate(1.1);
 }
 
 .testi-grid {
