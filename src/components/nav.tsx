@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { gsap } from "gsap";
+import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { navLinks, GITHUB, EMAIL } from "@/src/lib/data";
 import { scrollToSection } from "./smooth";
 
@@ -91,6 +92,69 @@ export default function Nav() {
     }
   };
 
+  // ---- scroll-aware active link indicator + direction compact bar ----
+  const [activeHref, setActiveHref] = useState(navLinks[0]?.href ?? "#hero");
+  const [compact, setCompact] = useState(false);
+  const navLinksRef = useRef<HTMLDivElement>(null);
+  const indRef = useRef<HTMLSpanElement>(null);
+
+  useEffect(() => {
+    gsap.registerPlugin(ScrollTrigger);
+    const ctx = gsap.context(() => {
+      navLinks.forEach((l) => {
+        const target = document.querySelector(l.href);
+        if (!target) return;
+        ScrollTrigger.create({
+          trigger: target,
+          start: "top 45%",
+          end: "bottom 45%",
+          onEnter: () => setActiveHref(l.href),
+          onEnterBack: () => setActiveHref(l.href),
+        });
+      });
+
+      ScrollTrigger.create({
+        start: 0,
+        end: "max",
+        onUpdate: (self) => {
+          setCompact(window.scrollY > 160 && self.direction === 1);
+        },
+      });
+    });
+
+    return () => ctx.revert();
+  }, []);
+
+  useEffect(() => {
+    const syncInd = (instant = false) => {
+      const wrap = navLinksRef.current;
+      const ind = indRef.current;
+      if (!wrap || !ind) return;
+      const link = wrap.querySelector<HTMLElement>(`[data-href="${activeHref}"]`);
+      if (!link) return;
+      const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      gsap.to(ind, {
+        x: link.offsetLeft,
+        width: link.offsetWidth,
+        autoAlpha: 1,
+        duration: instant || reduced ? 0 : 0.36,
+        ease: "power3.out",
+        overwrite: true,
+      });
+    };
+    syncInd();
+    const onResize = () => syncInd(true);
+    window.addEventListener("resize", onResize);
+    let disposed = false;
+    document.fonts?.ready.then(() => {
+      if (!disposed) syncInd(true);
+    });
+    return () => {
+      disposed = true;
+      window.removeEventListener("resize", onResize);
+    };
+  }, [activeHref]);
+
   // ---- fullscreen mobile menu ----
   const menuRef = useRef<HTMLDivElement>(null);
   const bar1 = useRef<HTMLSpanElement>(null);
@@ -150,7 +214,7 @@ export default function Nav() {
 
   return (
     <>
-      <header className="nav">
+      <header className={`nav${compact ? " compact" : ""}`}>
         <nav className="nav-inner" aria-label="main">
           <a
             className="nav-brand"
@@ -161,11 +225,13 @@ export default function Nav() {
             <span>bram.dev</span>
           </a>
 
-          <div className="nav-links">
+          <div className="nav-links" ref={navLinksRef}>
+            <span className="nav-indicator" ref={indRef} aria-hidden="true" />
             {navLinks.map((l) => (
               <a
                 key={l.href}
-                className="nav-link"
+                data-href={l.href}
+                className={`nav-link${activeHref === l.href ? " active" : ""}`}
                 href={l.href}
                 onClick={(e) => go(e, l.href)}
               >
@@ -220,7 +286,7 @@ export default function Nav() {
           {navLinks.map((l, i) => (
             <a
               key={l.href}
-              className="m-link"
+              className={`m-link${activeHref === l.href ? " active" : ""}`}
               href={l.href}
               onClick={(e) => {
                 e.preventDefault();

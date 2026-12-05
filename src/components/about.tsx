@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { gsap } from "gsap";
+import { ScrambleTextPlugin } from "gsap/ScrambleTextPlugin";
 import { EMAIL, type Experience } from "@/src/lib/data";
 import type { WorkData, ExperienceData } from "@/src/app/page";
 import { ArchText, SecLabel } from "./arch-text";
@@ -37,29 +38,146 @@ export default function About({
     gsap.set(expPopRef.current, { xPercent: -103 });
   }, []);
 
-  const burst = useCallback((edgeX: number) => {
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    for (let i = 0; i < 22; i++) {
-      const px = document.createElement("i");
-      px.className = "burst-px";
-      const s = 2 + Math.floor(Math.random() * 4);
-      px.style.cssText = `width:${s}px;height:${s}px;left:${edgeX}px;top:${
-        60 + Math.random() * (window.innerHeight - 120)
-      };opacity:1`;
-      document.body.appendChild(px);
-      gsap.to(px, {
-        x: (Math.random() - 0.5) * 320,
-        y: (Math.random() - 0.5) * 160,
-        opacity: 0,
-        duration: 0.7 + Math.random() * 0.6,
-        ease: "steps(8)",
-        onComplete: () => px.remove(),
-      });
-    }
+  const spawnDrawerScan = useCallback((el: HTMLElement, dir: -1 | 1) => {
+    el.querySelectorAll(".drawer-scan").forEach((n) => n.remove());
+    const beam = document.createElement("div");
+    beam.className = "drawer-scan";
+    el.appendChild(beam);
+    gsap.fromTo(
+      beam,
+      { left: dir === -1 ? "100%" : "0%", autoAlpha: 1 },
+      {
+        left: dir === -1 ? "0%" : "100%",
+        autoAlpha: 0,
+        duration: 0.42,
+        ease: "steps(7)",
+        onComplete: () => beam.remove(),
+      },
+    );
   }, []);
 
+  const animateSidebarIn = useCallback(
+    (
+      el: HTMLElement,
+      dir: -1 | 1,
+      triggerEl: HTMLElement | null | undefined,
+      titleSel: string,
+      titleText: string,
+      itemsSel: string,
+    ) => {
+      gsap.registerPlugin(ScrambleTextPlugin);
+      const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const items = el.querySelectorAll<HTMLElement>(itemsSel);
+      gsap.killTweensOf(el);
+      gsap.killTweensOf(items);
+
+      if (reduced) {
+        gsap.set(el, { visibility: "visible", xPercent: 0, y: 0, scale: 1, skewX: 0 });
+        gsap.set(items, { clearProps: "all" });
+        return;
+      }
+
+      const rect = triggerEl?.getBoundingClientRect();
+      const dy = rect ? (rect.top + rect.height / 2 - window.innerHeight / 2) * 0.28 : 0;
+
+      gsap.set(el, { visibility: "visible" });
+      gsap.fromTo(
+        el,
+        { xPercent: dir * 103, y: dy, scale: 0.95, skewX: dir * 2.5 },
+        {
+          xPercent: 0,
+          y: 0,
+          scale: 1,
+          skewX: 0,
+          duration: 0.58,
+          ease: "power3.out",
+          clearProps: "skewX",
+        },
+      );
+      spawnDrawerScan(el, dir);
+
+      const titleEl = el.querySelector<HTMLElement>(titleSel);
+      if (titleEl && titleText) {
+        gsap.fromTo(
+          titleEl,
+          { scrambleText: { text: "", chars: "lowerCase" } },
+          {
+            scrambleText: { text: titleText, chars: "lowerCase", speed: 0.7 },
+            duration: 0.45,
+            delay: 0.14,
+            overwrite: "auto",
+          },
+        );
+      }
+
+      if (items.length) {
+        gsap.fromTo(
+          items,
+          { x: dir * 22, autoAlpha: 0 },
+          {
+            x: 0,
+            autoAlpha: 1,
+            duration: 0.42,
+            stagger: 0.04,
+            delay: 0.15,
+            ease: "power3.out",
+            clearProps: "transform,opacity,visibility",
+          },
+        );
+      }
+    },
+    [spawnDrawerScan],
+  );
+
+  const animateSidebarOut = useCallback(
+    (el: HTMLElement, dir: -1 | 1, itemsSel: string, onDone?: () => void) => {
+      const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const items = el.querySelectorAll<HTMLElement>(itemsSel);
+      gsap.killTweensOf(el);
+      gsap.killTweensOf(items);
+
+      if (reduced) {
+        gsap.set(el, {
+          xPercent: dir * 103,
+          y: 0,
+          scale: 1,
+          skewX: 0,
+          visibility: "hidden",
+        });
+        onDone?.();
+        return;
+      }
+
+      spawnDrawerScan(el, dir === -1 ? 1 : -1);
+      if (items.length) {
+        gsap.to(items, {
+          x: dir * 18,
+          autoAlpha: 0,
+          duration: 0.22,
+          stagger: 0.02,
+          ease: "power2.in",
+        });
+      }
+
+      gsap.to(el, {
+        xPercent: dir * 103,
+        scale: 0.96,
+        skewX: -dir * 2.5,
+        duration: 0.44,
+        delay: 0.06,
+        ease: "power3.in",
+        onComplete: () => {
+          gsap.set(el, { visibility: "hidden", y: 0, scale: 1, skewX: 0 });
+          gsap.set(items, { clearProps: "all" });
+          onDone?.();
+        },
+      });
+    },
+    [spawnDrawerScan],
+  );
+
   const openDrawer = useCallback(
-    (kind: DrawerKind) => {
+    (kind: DrawerKind, triggerEl?: HTMLElement | null) => {
       const isWorks = kind === "works";
       const el = isWorks ? worksRef.current : aboutRef.current;
       const otherEl = isWorks ? aboutRef.current : worksRef.current;
@@ -77,17 +195,17 @@ export default function About({
       if (otherEl) otherEl.style.zIndex = "70";
 
       window.__loco?.stop();
-      const dir = isWorks ? -1 : 1; // works slides from the left
-      gsap.set(el, { visibility: "visible" });
-      gsap.fromTo(
+      animateSidebarIn(
         el,
-        { xPercent: dir * 103 },
-        { xPercent: 0, duration: 0.65, ease: "power3.inOut" },
+        isWorks ? -1 : 1,
+        triggerEl,
+        ".drawer-title-text",
+        isWorks ? "my works" : "more about me",
+        ".drawer-body > *",
       );
-      burst(dir === -1 ? 0 : window.innerWidth);
       el.querySelector("button")?.focus();
     },
-    [burst],
+    [animateSidebarIn],
   );
 
   const closeDrawer = useCallback(
@@ -104,73 +222,55 @@ export default function About({
         aboutOpenRef.current = false;
       }
 
-      const dir = isWorks ? -1 : 1;
-      gsap.to(el, {
-        xPercent: dir * 103,
-        duration: 0.55,
-        ease: "power3.inOut",
-        onComplete: () => gsap.set(el, { visibility: "hidden" }),
-      });
+      animateSidebarOut(el, isWorks ? -1 : 1, ".drawer-body > *");
 
       if (!worksOpenRef.current && !aboutOpenRef.current && !project && !exp) {
         window.__loco?.start();
       }
     },
-    [project, exp],
+    [animateSidebarOut, project, exp],
   );
 
-  const openProject = useCallback((p: WorkItem) => {
-    setProject(p);
-    const el = popRef.current;
-    if (!el) return;
-    gsap.set(el, { visibility: "visible" });
-    gsap.fromTo(
-      el,
-      { xPercent: 103 },
-      { xPercent: 0, duration: 0.65, ease: "power3.inOut" },
-    );
-    el.querySelector("button")?.focus();
-  }, []);
+  const openProject = useCallback(
+    (p: WorkItem, cardEl?: HTMLElement | null) => {
+      setProject(p);
+      const el = popRef.current;
+      if (!el) return;
+      window.requestAnimationFrame(() => {
+        animateSidebarIn(el, 1, cardEl, ".project-pop-title", p.title, ".project-pop-body > *");
+        el.querySelector("button")?.focus();
+      });
+    },
+    [animateSidebarIn],
+  );
 
   const closeProject = useCallback(() => {
     const el = popRef.current;
     if (!el) return;
-    gsap.to(el, {
-      xPercent: 103,
-      duration: 0.55,
-      ease: "power3.inOut",
-      onComplete: () => gsap.set(el, { visibility: "hidden" }),
-    });
+    animateSidebarOut(el, 1, ".project-pop-body > *", () => setProject(null));
     if (!worksOpenRef.current && !aboutOpenRef.current) window.__loco?.start();
-    setProject(null);
-  }, []);
+  }, [animateSidebarOut]);
 
-  const openExp = useCallback((x: Experience) => {
-    setExp(x);
-    const el = expPopRef.current;
-    if (!el) return;
-    gsap.set(el, { visibility: "visible" });
-    // slides in from the LEFT so it never hides behind the right-side drawer
-    gsap.fromTo(
-      el,
-      { xPercent: -103 },
-      { xPercent: 0, duration: 0.65, ease: "power3.inOut" },
-    );
-    el.querySelector("button")?.focus();
-  }, []);
+  const openExp = useCallback(
+    (x: Experience, cardEl?: HTMLElement | null) => {
+      setExp(x);
+      const el = expPopRef.current;
+      if (!el) return;
+      // slides in from the LEFT so it never hides behind the right-side drawer
+      window.requestAnimationFrame(() => {
+        animateSidebarIn(el, -1, cardEl, ".project-pop-title", x.title, ".project-pop-body > *");
+        el.querySelector("button")?.focus();
+      });
+    },
+    [animateSidebarIn],
+  );
 
   const closeExp = useCallback(() => {
     const el = expPopRef.current;
     if (!el) return;
-    gsap.to(el, {
-      xPercent: -103,
-      duration: 0.55,
-      ease: "power3.inOut",
-      onComplete: () => gsap.set(el, { visibility: "hidden" }),
-    });
+    animateSidebarOut(el, -1, ".project-pop-body > *", () => setExp(null));
     if (!worksOpenRef.current && !aboutOpenRef.current) window.__loco?.start();
-    setExp(null);
-  }, []);
+  }, [animateSidebarOut]);
 
   // esc closes the topmost layer
   useEffect(() => {
@@ -205,8 +305,9 @@ export default function About({
                 className="text-link"
                 id="open-works"
                 type="button"
+                data-cursor="open"
                 aria-expanded={worksOpen}
-                onClick={() => openDrawer("works")}
+                onClick={(e) => openDrawer("works", e.currentTarget)}
               >
                 <span className="nf arrow" aria-hidden="true">&#xf060;</span>
                 <span>my works</span>
@@ -245,8 +346,9 @@ export default function About({
                 className="text-link flip"
                 id="open-about"
                 type="button"
+                data-cursor="open"
                 aria-expanded={aboutOpen}
-                onClick={() => openDrawer("about")}
+                onClick={(e) => openDrawer("about", e.currentTarget)}
               >
                 <span>more about me</span>
                 <span className="nf arrow" aria-hidden="true">&#xf061;</span>
@@ -271,7 +373,8 @@ export default function About({
       >
         <div className="drawer-head px-dots-dark">
           <span className="drawer-title">
-            <span className="nf" aria-hidden="true">&#xf0c9;</span> my works
+            <span className="nf" aria-hidden="true">&#xf0c9;</span>{" "}
+            <span className="drawer-title-text">my works</span>
           </span>
           <button className="drawer-close" type="button" onClick={() => closeDrawer("works")}>
             <span className="nf" aria-hidden="true">&#xf00d;</span> <span>close</span>
@@ -287,7 +390,13 @@ export default function About({
             </div>
           )}
           {works.map((p) => (
-            <button className="wcard" key={p.id} type="button" onClick={() => openProject(p)}>
+            <button
+              className="wcard"
+              key={p.id}
+              type="button"
+              data-cursor="open"
+              onClick={(e) => openProject(p, e.currentTarget)}
+            >
               {p.image && (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img className="wcard-img" src={p.image} alt="" loading="lazy" />
@@ -334,7 +443,8 @@ export default function About({
       >
         <div className="drawer-head px-dots-dark">
           <span className="drawer-title">
-            <span className="nf" aria-hidden="true">&#xf19d;</span> more about me
+            <span className="nf" aria-hidden="true">&#xf19d;</span>{" "}
+            <span className="drawer-title-text">more about me</span>
           </span>
           <button className="drawer-close" type="button" onClick={() => closeDrawer("about")}>
             <span className="nf" aria-hidden="true">&#xf00d;</span> <span>close</span>
@@ -348,7 +458,13 @@ export default function About({
             </div>
           )}
           {experience.map((x) => (
-            <button className="wcard" key={x.title} type="button" onClick={() => openExp(x)}>
+            <button
+              className="wcard"
+              key={x.title}
+              type="button"
+              data-cursor="open"
+              onClick={(e) => openExp(x, e.currentTarget)}
+            >
               {x.image && (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img className="wcard-img" src={x.image} alt="" loading="lazy" />

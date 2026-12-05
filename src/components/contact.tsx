@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import { gsap } from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
+import { ScrambleTextPlugin } from "gsap/ScrambleTextPlugin";
 import { ArchText, SecLabel } from "./arch-text";
 
 export type ContactLinkData = {
@@ -46,7 +47,8 @@ export default function Contact({
 
   useEffect(() => {
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    gsap.registerPlugin(ScrollTrigger);
+    gsap.registerPlugin(ScrollTrigger, ScrambleTextPlugin);
+    const cleaners: Array<() => void> = [];
     const ctx = gsap.context(() => {
       // heading words rise in
       gsap.from(".contact-title", {
@@ -56,6 +58,22 @@ export default function Contact({
         ease: "power3.out",
         scrollTrigger: { trigger: root.current, start: "top 80%", once: true },
       });
+      // stepped shutter reveal on contact panel
+      const panel = root.current?.querySelector<HTMLElement>(".contact-panel");
+      if (panel) {
+        gsap.fromTo(
+          panel,
+          { clipPath: "inset(0 0 100% 0)", autoAlpha: 0 },
+          {
+            clipPath: "inset(-12px -12px -12px -12px)",
+            autoAlpha: 1,
+            duration: 0.55,
+            ease: "steps(6)",
+            clearProps: "clipPath",
+            scrollTrigger: { trigger: panel, start: "top 86%", once: true },
+          },
+        );
+      }
       // links cascade in
       gsap.from(".contact-link", {
         y: 40,
@@ -65,16 +83,31 @@ export default function Contact({
         stagger: 0.12,
         scrollTrigger: { trigger: ".contact-links", start: "top 88%", once: true },
       });
-      // arrow nudges on hover
-      document.querySelectorAll<HTMLElement>(".contact-link").forEach((link) => {
+      // arrow nudge + terminal scramble on note hover
+      root.current?.querySelectorAll<HTMLElement>(".contact-link").forEach((link) => {
         const arrow = link.querySelector(".nf");
-        if (!arrow) return;
-        link.addEventListener("mouseenter", () => {
-          gsap.fromTo(arrow, { x: -6 }, { x: 0, duration: 0.3, ease: "power2.out" });
-        });
+        const note = link.querySelector<HTMLElement>(".contact-link-note");
+        const noteText = note?.dataset.note || note?.textContent || "";
+        const onEnter = () => {
+          if (arrow) {
+            gsap.fromTo(arrow, { x: -6 }, { x: 0, duration: 0.3, ease: "power2.out" });
+          }
+          if (note && noteText) {
+            gsap.to(note, {
+              scrambleText: { text: noteText, chars: "lowerCase", speed: 0.75 },
+              duration: 0.42,
+              overwrite: true,
+            });
+          }
+        };
+        link.addEventListener("mouseenter", onEnter);
+        cleaners.push(() => link.removeEventListener("mouseenter", onEnter));
       });
     }, root);
-    return () => ctx.revert();
+    return () => {
+      cleaners.forEach((fn) => fn());
+      ctx.revert();
+    };
   }, []);
 
   return (
@@ -113,6 +146,7 @@ export default function Contact({
                   key={l.label}
                   className="contact-link"
                   href={l.href}
+                  data-cursor="open"
                   target={l.external ? "_blank" : undefined}
                   rel={l.external ? "noreferrer" : undefined}
                 >
@@ -121,7 +155,7 @@ export default function Contact({
                     {l.icon}
                   </span>
                   <span className="contact-link-label">{l.label}</span>
-                  <span className="contact-link-note">{l.note}</span>
+                  <span className="contact-link-note" data-note={l.note}>{l.note}</span>
                 </a>
               ))}
               {resolved.length === 0 && (

@@ -4,6 +4,9 @@ import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import { gsap } from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
+import { Draggable } from "gsap/Draggable";
+import { InertiaPlugin } from "gsap/InertiaPlugin";
+import { ScrambleTextPlugin } from "gsap/ScrambleTextPlugin";
 import { heroHookLines, heroDesc, profile, GITHUB } from "@/src/lib/data";
 import { scrollToSection } from "./smooth";
 
@@ -57,11 +60,28 @@ export default function Hero() {
       });
   }, []);
 
-  // intro + parallax
+  // intro + parallax + marquee velocity sync
   useEffect(() => {
-    gsap.registerPlugin(ScrollTrigger);
+    gsap.registerPlugin(ScrollTrigger, Draggable, InertiaPlugin, ScrambleTextPlugin);
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    let resetTimer = 0;
     const ctx = gsap.context(() => {
       gsap.from(".hero-eyebrow", { y: 16, autoAlpha: 0, duration: 0.7, ease: "power3.out" });
+      if (!reduced) {
+        const eyText = root.current?.querySelector<HTMLElement>(".hero-eyebrow-text");
+        if (eyText) {
+          gsap.fromTo(
+            eyText,
+            { scrambleText: { text: "", chars: GLYPHS } },
+            {
+              scrambleText: { text: eyText.textContent || "", chars: GLYPHS, speed: 0.65 },
+              duration: 0.85,
+              delay: 0.12,
+              ease: "none",
+            },
+          );
+        }
+      }
       gsap.from(".hero-title .char", {
         yPercent: 110,
         autoAlpha: 0,
@@ -107,52 +127,64 @@ export default function Hero() {
         scrollTrigger: { trigger: root.current, start: "top top", end: "bottom top", scrub: true },
       });
 
-      // marquee
+      // marquee synced to scroll velocity & direction
       const track = document.querySelector(".hero-marquee-track");
-      if (track) {
-        gsap.to(track, { xPercent: -50, ease: "none", duration: 22, repeat: -1 });
+      if (track && !reduced) {
+        const mq = gsap.to(track, { xPercent: -50, ease: "none", duration: 22, repeat: -1 });
+        ScrollTrigger.create({
+          start: 0,
+          end: "max",
+          onUpdate: (self) => {
+            const vel = self.getVelocity();
+            if (Math.abs(vel) < 15) return;
+            const boost = gsap.utils.clamp(-4.5, 4.5, 1 + vel / 320);
+            gsap.to(mq, { timeScale: boost, duration: 0.18, overwrite: true });
+            window.clearTimeout(resetTimer);
+            resetTimer = window.setTimeout(() => {
+              gsap.to(mq, { timeScale: 1, duration: 0.65, ease: "power2.out", overwrite: true });
+            }, 120);
+          },
+        });
       }
     }, root);
 
-    return () => ctx.revert();
+    return () => {
+      window.clearTimeout(resetTimer);
+      ctx.revert();
+    };
   }, []);
 
-  // easter egg: scramble the hook on hover (silent — no hints)
+  // easter egg: scramble the hook on hover via ScrambleTextPlugin
   const scramble = () => {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const el = titleRef.current;
     if (!el) return;
     const chars = Array.from(el.querySelectorAll<HTMLElement>(".char"));
-    const original = chars.map((c) => c.dataset.ch ?? "");
-
-    let frame = 0;
-    const total = 14;
-    const iv = window.setInterval(() => {
-      frame += 1;
-      chars.forEach((c, i) => {
-        if (i < (frame / total) * original.length) {
-          c.textContent = original[i];
-        } else {
-          c.textContent = GLYPHS[Math.floor(Math.random() * GLYPHS.length)];
-        }
+    chars.forEach((c, i) => {
+      const target = c.dataset.ch ?? "";
+      if (!target.trim()) return;
+      gsap.to(c, {
+        scrambleText: { text: target, chars: GLYPHS, speed: 0.7 },
+        duration: 0.42,
+        delay: i * 0.018,
+        overwrite: "auto",
       });
-      if (frame >= total) {
-        window.clearInterval(iv);
-        chars.forEach((c, i) => (c.textContent = original[i]));
-      }
-    }, 42);
+    });
   };
 
-  // draggable + teleporting profile card
+  // draggable (with InertiaPlugin throw physics) + teleporting profile card
   useEffect(() => {
     const card = cardRef.current;
     const hero = root.current;
     if (!card || !hero) return;
+    gsap.registerPlugin(Draggable, InertiaPlugin);
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
     // --- tilt on hover ---
     const rx = gsap.quickTo(card, "rotationX", { duration: 0.4, ease: "power2.out" });
     const ry = gsap.quickTo(card, "rotationY", { duration: 0.4, ease: "power2.out" });
     const onTilt = (e: MouseEvent) => {
+      if (dragging) return;
       const r = card.getBoundingClientRect();
       rx(-((e.clientY - r.top) / r.height - 0.5) * 10);
       ry(((e.clientX - r.left) / r.width - 0.5) * 10);
@@ -164,26 +196,17 @@ export default function Hero() {
     card.addEventListener("mousemove", onTilt);
     card.addEventListener("mouseleave", onTiltEnd);
 
-    // --- drag ---
     let dragging = false;
-    let sx = 0;
-    let sy = 0;
-    let ox = 0;
-    let oy = 0;
     let lastX = 0;
     let hovered = false;
+    let dragInstance: Draggable | undefined;
+    let tpTimer = 0;
 
-    // shed pixel sparks BEHIND the card while dragging — they spawn at
-    // random points inside the card's current rect (z-index below the
-    // card), so the moving card reveals them: it reads as the card
-    // disintegrating into pixels along the drag path. steps() easing
-    // keeps it blocky; reduced-motion guard matches .burst-px
     const shedPx = () => {
       if (reduced) return;
       if (hero.querySelectorAll(".drag-px").length > 90) return;
       const hr = hero.getBoundingClientRect();
       const cr = card.getBoundingClientRect();
-      // two pixels per move event — dense enough to read as a trail
       for (let i = 0; i < 2; i++) {
         const px = document.createElement("i");
         px.className = "drag-px";
@@ -193,10 +216,9 @@ export default function Hero() {
           `left:${cr.left - hr.left + Math.random() * cr.width}px;` +
           `top:${cr.top - hr.top + Math.random() * cr.height}px;`;
         hero.appendChild(px);
-        // full brightness while drifting, quick pixel-vanish at the end
         gsap.to(px, {
           x: (Math.random() - 0.5) * 26,
-          y: 8 + Math.random() * 20, // settle downward like dropped pixels
+          y: 8 + Math.random() * 20,
           duration: 0.9 + Math.random() * 0.7,
           ease: "steps(6)",
         });
@@ -210,8 +232,6 @@ export default function Hero() {
       }
     };
 
-    // drop burst — a ring of pixels kicks outward from behind the card
-    // when it lands, same idiom as the skills hover sparks
     const burstPx = () => {
       if (reduced) return;
       const hr = hero.getBoundingClientRect();
@@ -250,57 +270,24 @@ export default function Hero() {
     card.addEventListener("mouseenter", onHoverStart);
     card.addEventListener("mouseleave", onHoverEnd);
 
-    const onDown = (e: PointerEvent) => {
-      // the "open profile" row is a real link — let it click, don't drag
-      if ((e.target as HTMLElement).closest("a")) return;
-      dragging = true;
-      sx = e.clientX;
-      sy = e.clientY;
-      lastX = e.clientX;
-      const cur = gsap.getProperty(card, "x") as number;
-      const curY = gsap.getProperty(card, "y") as number;
-      ox = typeof cur === "number" ? cur : 0;
-      oy = typeof curY === "number" ? curY : 0;
-      // pick the card up: lift, deepen the shadow, kill the idle tilt.
-      // the card lives inside .hero (z-index 1) and can never escape
-      // that stacking context — .about has the same z-index but paints
-      // later, so it covered the card mid-drag. raising the hero itself
-      // while dragging lets the card travel over any section; z-index 30
-      // stays below the nav (60) and the drawers
-      card.classList.add("dragging");
-      root.current?.classList.add("dragging-card");
-      gsap.to(card, {
-        scale: 1.05,
-        rotationX: 0,
-        rotationY: 0,
-        duration: 0.35,
-        ease: "power3.out",
-      });
-      card.setPointerCapture(e.pointerId);
-    };
-    const onMove = (e: PointerEvent) => {
-      if (!dragging) return;
-      gsap.set(card, { x: ox + (e.clientX - sx), y: oy + (e.clientY - sy) });
-      // shed pixels along the drag path (throttled by chance per move)
+    const leanToMove = () => {
+      const cx = (gsap.getProperty(card, "x") as number) || 0;
+      const vx = cx - lastX;
+      lastX = cx;
       if (Math.random() < 0.85) shedPx();
-      // lean into the drag direction, like paper being pulled through air
-      const vx = e.clientX - lastX;
-      lastX = e.clientX;
       gsap.to(card, {
-        rotation: gsap.utils.clamp(-9, 9, vx * 0.55),
-        duration: 0.3,
+        rotation: gsap.utils.clamp(-10, 10, vx * 0.55),
+        duration: 0.28,
         ease: "power2.out",
         overwrite: "auto",
       });
     };
-    const onUp = () => {
-      if (!dragging) return;
+
+    const finishDrop = () => {
       dragging = false;
       card.classList.remove("dragging");
-      root.current?.classList.remove("dragging-card");
-      // landing kicks a ring of pixels out from behind the card
+      hero.classList.remove("dragging-card");
       burstPx();
-      // drop it back with a springy settle
       gsap.to(card, {
         scale: 1,
         rotation: 0,
@@ -308,53 +295,180 @@ export default function Hero() {
         ease: "elastic.out(1, 0.55)",
       });
     };
-    card.addEventListener("pointerdown", onDown);
-    window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", onUp);
 
-    // --- teleport: glitch out, reappear somewhere else in the hero ---
-    const place = () => {
-      const hr = hero.getBoundingClientRect();
-      const cr = card.getBoundingClientRect();
-      const maxX = Math.max(16, hr.width - cr.width - 24);
-      const maxY = Math.max(60, hr.height - cr.height - 90);
-      gsap.set(card, {
-        x: 0,
-        y: 0,
-        left: 24 + Math.random() * maxX,
-        top: 90 + Math.random() * maxY,
-        right: "auto",
-        bottom: "auto",
+    const mm = gsap.matchMedia();
+    mm.add("(min-width: 901px)", () => {
+      let tpTl: gsap.core.Timeline | null = null;
+      let heroVisible = true;
+      const io = new IntersectionObserver(
+        ([entry]) => {
+          heroVisible = entry.isIntersecting;
+        },
+        { threshold: 0.1 },
+      );
+      io.observe(hero);
+
+      const clearTeleportArtifacts = () => {
+        tpTl?.kill();
+        tpTl = null;
+        gsap.set(card, { clearProps: "clipPath", autoAlpha: 1, scale: 1, skewX: 0 });
+        hero.querySelectorAll(".gh-ghost").forEach((el) => el.remove());
+        card.querySelectorAll(".gh-scan").forEach((el) => el.remove());
+      };
+
+      [dragInstance] = Draggable.create(card, {
+        type: "x,y",
+        bounds: hero,
+        inertia: true,
+        edgeResistance: 0.65,
+        zIndexBoost: false,
+        clickableTest: (el) => Boolean(el.closest("a")),
+        onPress() {
+          clearTeleportArtifacts();
+          dragging = true;
+          lastX = (gsap.getProperty(card, "x") as number) || 0;
+          card.classList.add("dragging");
+          hero.classList.add("dragging-card");
+          gsap.to(card, {
+            scale: 1.05,
+            rotationX: 0,
+            rotationY: 0,
+            duration: 0.3,
+            ease: "power3.out",
+          });
+        },
+        onDrag: leanToMove,
+        onThrowUpdate: leanToMove,
+        onDragEnd() {
+          if (!this.tween || !this.tween.isActive()) finishDrop();
+        },
+        onThrowComplete: finishDrop,
       });
-    };
 
-    const teleport = () => {
-      if (reduced || dragging || hovered) return;
-      gsap
-        .timeline()
-        .to(card, {
-          autoAlpha: 0,
-          scale: 0.88,
-          skewX: 10,
-          duration: 0.22,
-          ease: "power2.in",
-          onComplete: place,
-        })
-        .to(card, { autoAlpha: 0.9, duration: 0.05, repeat: 3, yoyo: true }) // glitch flicker
-        .to(card, { autoAlpha: 1, scale: 1, skewX: 0, duration: 0.4, ease: "power3.out" });
-    };
+      const place = () => {
+        const hr = hero.getBoundingClientRect();
+        const cr = card.getBoundingClientRect();
+        const maxX = Math.max(16, hr.width - cr.width - 24);
+        const maxY = Math.max(60, hr.height - cr.height - 90);
+        const curLeft = cr.left - hr.left;
+        const curTop = cr.top - hr.top;
+        // pick a fresh spot noticeably away from current position
+        let nextLeft = 24 + Math.random() * maxX;
+        let nextTop = 90 + Math.random() * maxY;
+        for (let attempt = 0; attempt < 4; attempt++) {
+          if (Math.hypot(nextLeft - curLeft, nextTop - curTop) >= 160) break;
+          nextLeft = 24 + Math.random() * maxX;
+          nextTop = 90 + Math.random() * maxY;
+        }
+        gsap.set(card, {
+          x: 0,
+          y: 0,
+          left: nextLeft,
+          top: nextTop,
+          right: "auto",
+          bottom: "auto",
+        });
+        dragInstance?.update(true);
+      };
 
-    const tpTimer = window.setInterval(teleport, 7000);
+      const spawnGhost = () => {
+        const hr = hero.getBoundingClientRect();
+        const cr = card.getBoundingClientRect();
+        const ghost = document.createElement("div");
+        ghost.className = "gh-ghost";
+        ghost.style.cssText =
+          `left:${cr.left - hr.left}px;top:${cr.top - hr.top}px;` +
+          `width:${cr.width}px;height:${cr.height}px;`;
+        hero.appendChild(ghost);
+        gsap
+          .timeline({ onComplete: () => ghost.remove() })
+          .to(ghost, { scaleY: 0.04, duration: 0.24, ease: "steps(5)", delay: 0.08 })
+          .to(ghost, { scaleX: 0, autoAlpha: 0, duration: 0.16, ease: "steps(4)" });
+      };
+
+      const spawnScanBeam = () => {
+        const beam = document.createElement("div");
+        beam.className = "gh-scan";
+        card.appendChild(beam);
+        gsap.fromTo(
+          beam,
+          { top: "0%", autoAlpha: 1 },
+          {
+            top: "100%",
+            autoAlpha: 0,
+            duration: 0.36,
+            ease: "steps(7)",
+            onComplete: () => beam.remove(),
+          },
+        );
+      };
+
+      const teleport = () => {
+        if (reduced || dragging || hovered || !heroVisible) return;
+        clearTeleportArtifacts();
+        spawnGhost();
+        burstPx();
+
+        tpTl = gsap
+          .timeline({
+            onComplete: () => {
+              gsap.set(card, { clearProps: "clipPath" });
+              tpTl = null;
+            },
+          })
+          // 1. CRT horizontal-slit collapse at old spot
+          .fromTo(
+            card,
+            { clipPath: "inset(0% 0% 0% 0%)" },
+            {
+              clipPath: "inset(48% 0% 48% 0%)",
+              duration: 0.18,
+              ease: "steps(5)",
+            },
+          )
+          .to(card, {
+            clipPath: "inset(48% 49% 48% 49%)",
+            autoAlpha: 0,
+            duration: 0.1,
+            ease: "steps(3)",
+            onComplete: place,
+          })
+          // 2. Snap open beam at new spot & unfold vertically with scanline pass
+          .set(card, { autoAlpha: 1, clipPath: "inset(48% 49% 48% 49%)" })
+          .to(card, {
+            clipPath: "inset(48% 0% 48% 0%)",
+            duration: 0.12,
+            ease: "steps(3)",
+          })
+          .add(() => {
+            spawnScanBeam();
+            burstPx();
+          })
+          .to(card, {
+            clipPath: "inset(0% 0% 0% 0%)",
+            duration: 0.3,
+            ease: "steps(6)",
+          });
+      };
+
+      tpTimer = window.setInterval(teleport, 7000);
+
+      return () => {
+        window.clearInterval(tpTimer);
+        io.disconnect();
+        clearTeleportArtifacts();
+        dragInstance?.kill();
+        dragInstance = undefined;
+        gsap.set(card, { clearProps: "x,y,left,top,right,bottom,rotation" });
+      };
+    });
 
     return () => {
-      window.clearInterval(tpTimer);
+      mm.revert();
       card.removeEventListener("mousemove", onTilt);
       card.removeEventListener("mouseleave", onTiltEnd);
       card.removeEventListener("mouseenter", onHoverStart);
       card.removeEventListener("mouseleave", onHoverEnd);
-      card.removeEventListener("pointerdown", onDown);
-      window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", onUp);
     };
   }, []);
 
@@ -373,7 +487,7 @@ export default function Hero() {
       <div className="container">
         <p className="hero-eyebrow">
           <span className="blink" aria-hidden="true" />
-          <span>{gh.role} — {gh.location}</span>
+          <span className="hero-eyebrow-text">{gh.role} — {gh.location}</span>
         </p>
 
         <h1
@@ -409,6 +523,7 @@ export default function Hero() {
       <div
         className="gh-card"
         ref={cardRef}
+        data-cursor="drag"
         aria-label={`github profile: ${gh.handle}`}
       >
         <Image
@@ -436,7 +551,7 @@ export default function Hero() {
               <span>following</span>
             </div>
           </div>
-          <a className="gh-card-link" href={GITHUB} target="_blank" rel="noreferrer">
+          <a className="gh-card-link" href={GITHUB} target="_blank" rel="noreferrer" data-cursor="open">
             <span>open profile</span>
             <span className="nf" aria-hidden="true">&#xf08e;</span>
           </a>

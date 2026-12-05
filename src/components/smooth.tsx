@@ -390,50 +390,74 @@ function setupGlobalEffects(): () => void {
   });
   cleanups.push(() => bar.remove());
 
-  // 3. custom square cursor (difference blend) — desktop pointers only
+  // 3. custom square cursor + context-aware micro label — desktop pointers only
   if (window.matchMedia("(hover: hover) and (pointer: fine)").matches) {
     const dot = document.createElement("div");
     dot.className = "cursor-dot";
     const ring = document.createElement("div");
     ring.className = "cursor-ring";
-    document.body.append(dot, ring);
+    const label = document.createElement("div");
+    label.className = "cursor-label";
+    document.body.append(dot, ring, label);
 
     const dx = gsap.quickTo(dot, "x", { duration: 0.12, ease: "power3.out" });
     const dy = gsap.quickTo(dot, "y", { duration: 0.12, ease: "power3.out" });
     const rx = gsap.quickTo(ring, "x", { duration: 0.35, ease: "power3.out" });
     const ry = gsap.quickTo(ring, "y", { duration: 0.35, ease: "power3.out" });
+    const lx = gsap.quickTo(label, "x", { duration: 0.25, ease: "power3.out" });
+    const ly = gsap.quickTo(label, "y", { duration: 0.25, ease: "power3.out" });
 
     let shown = false;
-    const move = (e: MouseEvent) => {
+    const move = (e: PointerEvent) => {
+      if (e.pointerType === "touch") return;
       if (!shown) {
         shown = true;
+        gsap.set(dot, { x: e.clientX - 5, y: e.clientY - 5 });
+        gsap.set(ring, { x: e.clientX - 17, y: e.clientY - 17 });
+        gsap.set(label, { x: e.clientX + 20, y: e.clientY + 18 });
         gsap.to([dot, ring], { opacity: 1, duration: 0.2 });
       }
       dx(e.clientX - 5);
       dy(e.clientY - 5);
       rx(e.clientX - 17);
       ry(e.clientY - 17);
+      lx(e.clientX + 20);
+      ly(e.clientY + 18);
     };
 
-    const over = (e: MouseEvent) => {
-      const t = (e.target as HTMLElement).closest("a, button, .blog-row, input, textarea");
+    const over = (e: PointerEvent) => {
+      if (e.pointerType === "touch") return;
+      const target = e.target as HTMLElement | null;
+      if (!target || typeof target.closest !== "function") return;
+      const ctxEl = target.closest<HTMLElement>("[data-cursor]");
+      const interactive = target.closest("a, button, .blog-row, input, textarea");
+      const tag = ctxEl?.dataset.cursor || "";
+
+      if (tag) {
+        label.textContent = `[${tag}]`;
+        gsap.to(label, { autoAlpha: 1, scale: 1, duration: 0.18, ease: "steps(3)", overwrite: "auto" });
+      } else {
+        gsap.to(label, { autoAlpha: 0, scale: 0.9, duration: 0.15, ease: "steps(3)", overwrite: "auto" });
+      }
+
       gsap.to(ring, {
-        scale: t ? 1.6 : 1,
+        scale: tag ? 1.75 : interactive ? 1.55 : 1,
         duration: 0.25,
         ease: "steps(4)",
       });
-      gsap.to(dot, { scale: t ? 0.4 : 1, duration: 0.25, ease: "steps(4)" });
+      gsap.to(dot, { scale: tag || interactive ? 0.4 : 1, duration: 0.25, ease: "steps(4)" });
     };
 
-    window.addEventListener("mousemove", move, { passive: true });
-    window.addEventListener("mouseover", over, { passive: true });
-    window.addEventListener("mouseout", over, { passive: true });
+    window.addEventListener("pointermove", move, { capture: true, passive: true });
+    window.addEventListener("pointerover", over, { capture: true, passive: true });
+    window.addEventListener("pointerout", over, { capture: true, passive: true });
     cleanups.push(() => {
-      window.removeEventListener("mousemove", move);
-      window.removeEventListener("mouseover", over);
-      window.removeEventListener("mouseout", over);
+      window.removeEventListener("pointermove", move, { capture: true });
+      window.removeEventListener("pointerover", over, { capture: true });
+      window.removeEventListener("pointerout", over, { capture: true });
       dot.remove();
       ring.remove();
+      label.remove();
     });
   }
 

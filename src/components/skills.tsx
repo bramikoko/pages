@@ -4,6 +4,14 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { createPortal } from "react-dom";
 import { gsap } from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
+import type { Draggable } from "gsap/Draggable";
+import { ScrambleTextPlugin } from "gsap/ScrambleTextPlugin";
+import {
+  animateWinClose,
+  animateWinOpen,
+  createWinDraggable,
+  getWinBounds,
+} from "@/src/lib/win-fx";
 import { ICON_SVGS } from "@/src/lib/icon-svgs";
 import { resolveIconSlug } from "@/src/lib/icon-aliases";
 import type { Skill } from "@/src/lib/data";
@@ -21,7 +29,7 @@ export default function Skills({
   const winRef = useRef<HTMLDivElement>(null);
   const backdropRef = useRef<HTMLDivElement>(null);
   const barRef = useRef<HTMLElement>(null);
-  const drag = useRef<{ dx: number; dy: number } | null>(null);
+  const dragInstRef = useRef<Draggable | null>(null);
   const [active, setActive] = useState<{ s: Skill; soft: boolean } | null>(null);
   // the modal is portaled to <body> — inside the section it would be
   // trapped by the section's stacking context and slide under the nav
@@ -99,15 +107,32 @@ export default function Skills({
     return () => window.removeEventListener("resize", measure);
   }, [skills, softSkills]);
 
-  // bars fill via a plain IntersectionObserver + a class — smooth and
-  // independent of any scroll machinery
+  // bars fill + terminal percentage decode via IntersectionObserver
   useEffect(() => {
     const section = root.current;
     if (!section) return;
+    gsap.registerPlugin(ScrambleTextPlugin);
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const io = new IntersectionObserver(
       ([entry]) => {
         if (entry.isIntersecting) {
           section.classList.add("seen");
+          if (!reduced) {
+            section.querySelectorAll<HTMLElement>(".skills-viewport .skill-pct").forEach((el, i) => {
+              const target = el.textContent || "";
+              if (!target) return;
+              gsap.fromTo(
+                el,
+                { scrambleText: { text: "00%", chars: "0123456789%" } },
+                {
+                  scrambleText: { text: target, chars: "0123456789%", speed: 0.7 },
+                  duration: 0.55,
+                  delay: Math.min(0.45, i * 0.025),
+                  overwrite: "auto",
+                },
+              );
+            });
+          }
           io.disconnect();
         }
       },
@@ -457,99 +482,50 @@ export default function Skills({
     return () => ctx.revert();
   }, [needsScroll, hardFits, softFits, wrapped, skills, softSkills]);
 
-  // ------- skill modal (draggable, like the blog reader) -------
+  // ------- skill modal (draggable, shared CRT open/close/drag FX) -------
   const openSkill = useCallback((s: Skill, soft: boolean) => {
     const win = winRef.current;
     const bd = backdropRef.current;
     if (!win) return;
     setActive({ s, soft });
     window.__loco?.stop();
-
-    const w = win.offsetWidth;
-    const h = win.offsetHeight;
-    const x = Math.max(16, (window.innerWidth - w) / 2 + (Math.random() * 60 - 30));
-    const y = Math.max(70, (window.innerHeight - h) / 2 + (Math.random() * 40 - 20));
-    gsap.set(win, { x, y });
-    gsap.set(win, { visibility: "visible", scale: 0.92, autoAlpha: 0 });
-    gsap.to(win, { scale: 1, autoAlpha: 1, duration: 0.45, ease: "power3.out" });
-    if (bd) {
-      gsap.set(bd, { visibility: "visible", autoAlpha: 0 });
-      gsap.to(bd, { autoAlpha: 1, duration: 0.4, ease: "power2.out" });
-    }
-    // the modal's bar fills in from zero
-    if (barRef.current) {
-      gsap.fromTo(
-        barRef.current,
-        { width: "0%" },
-        { width: `${s.pct}%`, duration: 0.9, delay: 0.2, ease: "power3.out" },
-      );
-    }
-    win.querySelector("button")?.focus();
+    window.requestAnimationFrame(() => {
+      animateWinOpen(win, bd, dragInstRef.current);
+      // the modal's bar fills in from zero
+      if (barRef.current) {
+        gsap.fromTo(
+          barRef.current,
+          { width: "0%" },
+          { width: `${s.pct}%`, duration: 0.9, delay: 0.2, ease: "power3.out" },
+        );
+      }
+      win.querySelector("button")?.focus();
+    });
   }, []);
 
   const closeSkill = useCallback(() => {
     const win = winRef.current;
     const bd = backdropRef.current;
     if (!win) return;
-    gsap.to(win, {
-      scale: 0.94,
-      autoAlpha: 0,
-      duration: 0.3,
-      ease: "power2.in",
-      onComplete: () => gsap.set(win, { visibility: "hidden" }),
-    });
-    if (bd) {
-      gsap.to(bd, {
-        autoAlpha: 0,
-        duration: 0.3,
-        ease: "power2.in",
-        onComplete: () => gsap.set(bd, { visibility: "hidden" }),
-      });
-    }
+    animateWinClose(win, bd, () => setActive(null));
     window.__loco?.start();
-    setActive(null);
   }, []);
 
-  // dragging by the title bar — re-runs when the portal mounts, since
-  // the window node doesn't exist on the first render
+  // dragging by the title bar with InertiaPlugin momentum — re-runs when portal mounts
   useEffect(() => {
     if (!mounted) return;
     const win = winRef.current;
     const bar = win?.querySelector<HTMLElement>(".win-bar");
     if (!win || !bar) return;
 
-    const down = (e: PointerEvent) => {
-      if ((e.target as HTMLElement).closest("button")) return;
-      const rect = win.getBoundingClientRect();
-      drag.current = { dx: e.clientX - rect.left, dy: e.clientY - rect.top };
-      try {
-        bar.setPointerCapture(e.pointerId);
-      } catch {
-        // synthetic pointer events have no capturable pointer
-      }
-    };
-    const move = (e: PointerEvent) => {
-      if (!drag.current) return;
-      const x = e.clientX - drag.current.dx;
-      const y = e.clientY - drag.current.dy;
-      gsap.set(win, {
-        x: Math.min(Math.max(x, -win.offsetWidth + 120), window.innerWidth - 120),
-        y: Math.min(Math.max(y, 0), window.innerHeight - 60),
-      });
-    };
-    const up = () => {
-      drag.current = null;
-    };
-
-    bar.addEventListener("pointerdown", down);
-    bar.addEventListener("pointermove", move);
-    bar.addEventListener("pointerup", up);
-    bar.addEventListener("pointercancel", up);
+    const inst = createWinDraggable(win, bar);
+    dragInstRef.current = inst;
+    const onResize = () => inst.applyBounds(getWinBounds(win));
+    window.addEventListener("resize", onResize);
     return () => {
-      bar.removeEventListener("pointerdown", down);
-      bar.removeEventListener("pointermove", move);
-      bar.removeEventListener("pointerup", up);
-      bar.removeEventListener("pointercancel", up);
+      window.removeEventListener("resize", onResize);
+      inst.kill();
+      dragInstRef.current = null;
     };
   }, [mounted]);
 
@@ -569,6 +545,7 @@ export default function Skills({
       <button
         type="button"
         data-reveal
+        data-cursor="inspect"
         className={`skill-card ${soft ? "soft" : ["tall", "short", "mid"][i % 3]}`}
         onClick={() => openSkill(s, soft)}
       >
@@ -854,10 +831,15 @@ export default function Skills({
         aria-modal="true"
         aria-label={active ? `${active.s.name} details` : "skill details"}
       >
-        <div className="win-bar px-dots">
+        <div className="win-bar px-dots" data-cursor="drag">
           <span className="win-title">
             <span className="nf" aria-hidden="true">&#xf02d;</span>{" "}
-            {active ? `${active.s.name}.skill` : "skill.info"}
+            <span
+              className="win-title-text"
+              data-title={active ? `${active.s.name}.skill` : "skill.info"}
+            >
+              {active ? `${active.s.name}.skill` : "skill.info"}
+            </span>
           </span>
           <button className="pop-close" type="button" onClick={closeSkill}>
             <span className="nf" aria-hidden="true">&#xf00d;</span> <span>close</span>
