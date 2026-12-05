@@ -137,8 +137,10 @@ const POINTS_VERT = /* glsl */ `
     p.y += sin(uTime * 0.7 + aSeed * 12.0) * 0.22;
 
     vec4 mvPos = modelViewMatrix * vec4(p, 1.0);
-    gl_PointSize = clamp((16.0 + aSeed * 14.0 + abs(uScrollVel) * 8.0) / -mvPos.z, 3.0, 22.0) * uPixelRatio;
-    vAlpha = 0.45 + 0.45 * sin(uTime * 1.4 + aSeed * 18.0);
+    float depth = max(0.35, -mvPos.z);
+    gl_PointSize = clamp((16.0 + aSeed * 14.0 + abs(uScrollVel) * 8.0) / depth, 3.0, 24.0) * uPixelRatio;
+    float nearFade = smoothstep(-0.35, -1.2, mvPos.z);
+    vAlpha = (0.45 + 0.45 * sin(uTime * 1.4 + aSeed * 18.0)) * nearFade;
     gl_Position = projectionMatrix * mvPos;
   }
 `;
@@ -175,6 +177,8 @@ const ASCII_FRAG = /* glsl */ `
   uniform float uScrollVel;
   uniform vec2 uMouse;
   uniform float uMouseSpeed;
+  uniform float uZoom;
+  uniform vec2 uParallax;
   uniform vec3 uBgColor;
   uniform vec3 uInkColor;
   uniform float uStrength;
@@ -204,17 +208,21 @@ const ASCII_FRAG = /* glsl */ `
 
     sampleUv -= pushDir * (mouseAura * 0.026 * (0.35 + uMouseSpeed) + ripple * 0.012);
 
-    // Scroll-velocity horizontal scanline shear
+    // Scroll-velocity horizontal scanline shear + subtle depth parallax
     float rowNoise = hash21(vec2(cell.y, floor(uTime * 15.0)));
     sampleUv.x += (rowNoise - 0.5) * clamp(uScrollVel, -1.5, 1.5) * 0.024;
+    sampleUv += uParallax * 0.012;
 
     float sceneLum = texture2D(uSceneTex, clamp(sampleUv, 0.001, 0.999)).r;
 
-    // Continuous background terminal matrix wave driven smoothly by scrollY
-    vec2 gridPos = cell + vec2(0.0, uScrollY * 0.032);
+    // Continuous background terminal matrix wave driven smoothly by scrollY + zoom + parallax
+    vec2 centerCell = (uResolution / uCellSize) * 0.5;
+    vec2 zoomedCell = (cell - centerCell) / max(0.55, uZoom) + centerCell;
+    vec2 wavePos = zoomedCell + vec2(-uParallax.x * 4.0, uScrollY * 0.032 + uParallax.y * 2.8);
     float wave =
-      sin(gridPos.x * 0.13 + uTime * 0.5) *
-      cos(gridPos.y * 0.11 - uTime * 0.38) * 0.5 + 0.5;
+      sin(wavePos.x * 0.13 + uTime * 0.5) *
+      cos(wavePos.y * 0.11 - uTime * 0.38) * 0.5 + 0.5;
+    vec2 gridPos = cell + vec2(0.0, uScrollY * 0.032);
     float cellSeed = hash21(floor(gridPos));
     float twinkle = step(0.915, fract(cellSeed + floor(uTime * 2.2 + cellSeed * 7.0) * 0.19));
     float ambient = wave * 0.14 + twinkle * 0.14;
@@ -263,6 +271,8 @@ function startFallback2D(canvas: HTMLCanvasElement, reduced: boolean) {
   let running = true;
   let mx = 0.5;
   let my = 0.5;
+  let smoothMx = 0.5;
+  let smoothMy = 0.5;
   let t = 0;
 
   const resize = () => {
@@ -278,7 +288,12 @@ function startFallback2D(canvas: HTMLCanvasElement, reduced: boolean) {
     const ch = 17;
     const cols = Math.ceil(w / cw);
     const rows = Math.ceil(h / ch);
+    const scrollMax = Math.max(1, document.documentElement.scrollHeight - Math.max(h, 1));
+    const scrollProgress = Math.min(1, Math.max(0, window.scrollY / scrollMax));
     const scrollOffset = window.scrollY * 0.03;
+    const zoom = 1 + Math.sin(scrollProgress * Math.PI * 2.4) * 0.24 + Math.sin(t * 0.55) * 0.06;
+    const px = (smoothMx - 0.5) * 3.5;
+    const py = (smoothMy - 0.5) * 2.5;
 
     ctx.fillStyle = pal.bg;
     ctx.fillRect(0, 0, w, h);
@@ -286,16 +301,20 @@ function startFallback2D(canvas: HTMLCanvasElement, reduced: boolean) {
     ctx.textBaseline = "top";
     ctx.fillStyle = pal.ink;
 
+    const halfCols = cols * 0.5;
+    const halfRows = rows * 0.5;
     for (let r = 0; r < rows; r++) {
       for (let c = 0; c < cols; c++) {
         const nx = c / Math.max(cols, 1);
         const ny = r / Math.max(rows, 1);
-        const dx = nx - mx;
-        const dy = ny - my;
+        const dx = nx - smoothMx;
+        const dy = ny - smoothMy;
         const d = Math.hypot(dx, dy);
+        const zc = (c - halfCols) / zoom + halfCols + px;
+        const zr = (r - halfRows) / zoom + halfRows + py;
         const wave =
-          Math.sin(c * 0.18 + t + scrollOffset) *
-          Math.cos(r * 0.16 - t * 0.7 + scrollOffset * 0.5);
+          Math.sin(zc * 0.18 + t + scrollOffset) *
+          Math.cos(zr * 0.16 - t * 0.7 + scrollOffset * 0.5);
         const ring = Math.sin(d * 18 - t * 3) * Math.exp(-d * 4);
         const val = Math.max(0, Math.min(1, 0.35 + wave * 0.35 + ring * 0.55));
         const idx = Math.floor(val * (ASCII_CHARS.length - 1));
@@ -311,6 +330,8 @@ function startFallback2D(canvas: HTMLCanvasElement, reduced: boolean) {
   const loop = () => {
     if (!running) return;
     t += 0.025;
+    smoothMx += (mx - smoothMx) * 0.1;
+    smoothMy += (my - smoothMy) * 0.1;
     draw();
     raf = requestAnimationFrame(loop);
   };
@@ -465,6 +486,8 @@ export default function AsciiBackground() {
           uScrollVel: { value: 0 },
           uMouse: { value: new three.Vector2(0.5, 0.5) },
           uMouseSpeed: { value: 0 },
+          uZoom: { value: 1 },
+          uParallax: { value: new three.Vector2(0, 0) },
           uBgColor: { value: new three.Color(initialPal.bg) },
           uInkColor: { value: new three.Color(initialPal.ink) },
           uStrength: { value: initialPal.strength },
@@ -546,6 +569,28 @@ export default function AsciiBackground() {
           const scrollProgress = Math.min(1, Math.max(0, smoothScrollY / scrollMax));
           const ndcMouseX = smoothMouseX * 2 - 1;
           const ndcMouseY = smoothMouseY * 2 - 1;
+          const isNarrow = window.innerWidth < 768;
+
+          // 3D camera zoom-in / zoom-out (scroll arc + velocity dolly + subtle breath)
+          const baseZ = isNarrow ? 6.8 : 5.3;
+          const sectionZoom = Math.sin(scrollProgress * Math.PI * 2.4) * (isNarrow ? 1.05 : 1.25);
+          const velZoom = -Math.tanh(smoothScrollVel * 0.85) * 0.65;
+          const breathZoom = Math.sin(elapsed * 0.42) * 0.18;
+          const targetZ = Math.max(
+            isNarrow ? 4.8 : 3.5,
+            Math.min(isNarrow ? 9.0 : 8.0, baseZ + sectionZoom + velZoom + breathZoom),
+          );
+          const nextFov = 44 - (baseZ - targetZ) * 1.35;
+
+          // 3D camera parallax across pointer & scroll depth
+          const camPx = ndcMouseX * (isNarrow ? 0.35 : 0.72) + Math.cos(scrollProgress * Math.PI * 1.8) * 0.32;
+          const camPy = ndcMouseY * (isNarrow ? 0.28 : 0.5) + Math.sin(scrollProgress * Math.PI * 2.0) * 0.45 - smoothScrollVel * 0.16;
+          camera.position.set(camPx, camPy, targetZ);
+          camera.lookAt(ndcMouseX * 0.14, ndcMouseY * 0.1, 0);
+          if (Math.abs(camera.fov - nextFov) > 0.02) {
+            camera.fov = nextFov;
+            camera.updateProjectionMatrix();
+          }
 
           // Update 3D sculpture transforms from time + scroll + pointer
           knotUniforms.uTime.value = elapsed;
@@ -581,12 +626,14 @@ export default function AsciiBackground() {
           const scalePulse = 1 + Math.min(0.14, Math.abs(smoothScrollVel) * 0.06);
           group.scale.setScalar(scalePulse);
 
-          // Update ASCII post-process uniforms
+          // Update ASCII post-process uniforms (coupled zoom + parallax on matrix field)
           postUniforms.uTime.value = elapsed;
           postUniforms.uScrollY.value = smoothScrollY;
           postUniforms.uScrollVel.value = smoothScrollVel;
           postUniforms.uMouse.value.set(smoothMouseX, smoothMouseY);
           postUniforms.uMouseSpeed.value = mouseSpeed;
+          postUniforms.uZoom.value = baseZ / targetZ;
+          postUniforms.uParallax.value.set(ndcMouseX, ndcMouseY);
 
           // Pass 1: 3D scene -> offscreen target
           renderer.setRenderTarget(renderTarget);
