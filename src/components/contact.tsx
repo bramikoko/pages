@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import { gsap } from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
+import { ArchText, SecLabel } from "./arch-text";
 
 export type ContactLinkData = {
   id: number | string;
@@ -79,46 +80,57 @@ export default function Contact({
   return (
     <section className="contact" id="contact" ref={root}>
       <div className="container">
-        <p className="sec-label">
-          <span className="sec-index">05</span> contact
-        </p>
-        <h2 className="contact-title">
-          got something <span className="outline">to build?</span>
-        </h2>
+        <SecLabel index="05" label="contact" />
+        <div className="depth-layer" data-depth="-8">
+          <h2
+            className="contact-title"
+            data-arch="24"
+            aria-label="got something to build?"
+          >
+            <ArchText
+              segments={[
+                { text: "got something " },
+                { text: "to build?", className: "outline" },
+              ]}
+            />
+          </h2>
+        </div>
 
-        <div className="contact-panel">
-          <div className="contact-panel-bar px-dots">
-            <span className="contact-panel-title">
-              <span className="nf" aria-hidden="true">&#xf1e6;</span> contact.channels
-            </span>
-            <span className="contact-panel-meta">
-              [{resolved.length} {resolved.length === 1 ? "channel" : "channels"}]
-            </span>
-          </div>
+        <div className="depth-layer" data-depth="34" data-tilt-card>
+          <div className="contact-panel">
+            <div className="contact-panel-bar px-dots">
+              <span className="contact-panel-title">
+                <span className="nf" aria-hidden="true">&#xf1e6;</span> contact.channels
+              </span>
+              <span className="contact-panel-meta">
+                [{resolved.length} {resolved.length === 1 ? "channel" : "channels"}]
+              </span>
+            </div>
 
-          <div className="contact-links">
-            {resolved.map((l) => (
-              <a
-                key={l.label}
-                className="contact-link"
-                href={l.href}
-                target={l.external ? "_blank" : undefined}
-                rel={l.external ? "noreferrer" : undefined}
-              >
-                <span className="fill" aria-hidden="true" />
-                <span className="nf contact-link-icon" aria-hidden="true">
-                  {l.icon}
-                </span>
-                <span className="contact-link-label">{l.label}</span>
-                <span className="contact-link-note">{l.note}</span>
-              </a>
-            ))}
-            {resolved.length === 0 && (
-              <div className="drawer-empty contact-empty">
-                <p className="empty-title">no links wired yet</p>
-                <p className="small">the wall is still being built — check back soon.</p>
-              </div>
-            )}
+            <div className="contact-links">
+              {resolved.map((l) => (
+                <a
+                  key={l.label}
+                  className="contact-link"
+                  href={l.href}
+                  target={l.external ? "_blank" : undefined}
+                  rel={l.external ? "noreferrer" : undefined}
+                >
+                  <span className="fill" aria-hidden="true" />
+                  <span className="nf contact-link-icon" aria-hidden="true">
+                    {l.icon}
+                  </span>
+                  <span className="contact-link-label">{l.label}</span>
+                  <span className="contact-link-note">{l.note}</span>
+                </a>
+              ))}
+              {resolved.length === 0 && (
+                <div className="drawer-empty contact-empty">
+                  <p className="empty-title">no links wired yet</p>
+                  <p className="small">the wall is still being built — check back soon.</p>
+                </div>
+              )}
+            </div>
           </div>
         </div>
       </div>

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { createClient, supabaseEnvReady } from "@/lib/supabase/client";
+import { ArchText, SecLabel } from "./arch-text";
 
 export type Testi = {
   id: string;
@@ -135,24 +136,38 @@ export default function Testimony({ initial }: { initial: Testi[] }) {
           exactly behind the form */}
       {!empty && (
         <div className="t-backdrop" ref={backdropRef} aria-hidden="true">
-          <div className="t-marquee">
-            <div className="t-track">{row.map((t, i) => card(t, `top-${i}`))}</div>
-          </div>
-          <div className="t-marquee">
-            <div className="t-track reverse">{row.map((t, i) => card(t, `bot-${i}`))}</div>
+          <div className="t-backdrop-inner" data-depth="-48" data-depth-desktop>
+            <div className="t-marquee">
+              <div className="t-track">{row.map((t, i) => card(t, `top-${i}`))}</div>
+            </div>
+            <div className="t-marquee">
+              <div className="t-track reverse">{row.map((t, i) => card(t, `bot-${i}`))}</div>
+            </div>
           </div>
         </div>
       )}
 
       <div className="container">
-        <p className="sec-label">
-          <span className="sec-index">04</span> testimony
-        </p>
-        <h2 className="h-display" style={{ fontSize: "clamp(2rem, 5vw, 3.6rem)" }} data-reveal>
-          words from <span className="outline">others</span>
-        </h2>
+        <SecLabel index="04" label="testimony" />
+        <div className="depth-layer" data-depth="-8">
+          <h2
+            className="h-display"
+            style={{ fontSize: "clamp(2rem, 5vw, 3.6rem)" }}
+            data-reveal
+            data-arch="24"
+            aria-label="words from others"
+          >
+            <ArchText
+              segments={[
+                { text: "words from " },
+                { text: "others", className: "outline" },
+              ]}
+            />
+          </h2>
+        </div>
 
-        <form className="testi-form" ref={formRef} onSubmit={submit}>
+        <div className="depth-layer" data-depth="36" data-tilt-card>
+          <form className="testi-form" ref={formRef} onSubmit={submit}>
           <h3>worked with me?</h3>
           <p className="form-note">
             drop a few words. every submission waits for my approval before it
@@ -197,10 +212,11 @@ export default function Testimony({ initial }: { initial: Testi[] }) {
             <span className="nf" aria-hidden="true">&#xf0e0;</span>
             <span>{sending ? "sending..." : "drop it"}</span>
           </button>
-          <p className={`form-status ${status.kind}`} role="status">
-            {status.msg}
-          </p>
-        </form>
+            <p className={`form-status ${status.kind}`} role="status">
+              {status.msg}
+            </p>
+          </form>
+        </div>
       </div>
     </section>
   );

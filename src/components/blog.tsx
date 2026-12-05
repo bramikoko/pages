@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { gsap } from "gsap";
 import type { BlogPostData } from "@/src/app/page";
+import { ArchText, SecLabel } from "./arch-text";
 
 export default function Blog({ posts }: { posts: BlogPostData[] }) {
   const winRef = useRef<HTMLDivElement>(null);
@@ -125,58 +126,66 @@ export default function Blog({ posts }: { posts: BlogPostData[] }) {
   return (
     <section className="blog" id="blog">
       <div className="container">
-        <p className="sec-label">
-          <span className="sec-index">03</span> blog
-        </p>
-        <h2
-          className="h-display"
-          style={{ fontSize: "clamp(2rem, 5vw, 3.6rem)" }}
-          data-reveal
-          data-parallax="4"
-        >
-          notes from the <span className="outline">terminal</span>
-        </h2>
+        <SecLabel index="03" label="blog" />
+        <div className="depth-layer" data-depth="-8">
+          <h2
+            className="h-display"
+            style={{ fontSize: "clamp(2rem, 5vw, 3.6rem)" }}
+            data-reveal
+            data-arch="24"
+            aria-label="notes from the terminal"
+          >
+            <ArchText
+              segments={[
+                { text: "notes from the " },
+                { text: "terminal", className: "outline" },
+              ]}
+            />
+          </h2>
+        </div>
 
-        <div className="blog-panel">
-          <div className="blog-panel-bar px-dots">
-            <span className="blog-panel-title">
-              <span className="nf" aria-hidden="true">&#xf02d;</span> blog.index
-            </span>
-            <span className="blog-panel-meta">
-              [{posts.length} {posts.length === 1 ? "post" : "posts"}]
-            </span>
-          </div>
+        <div className="depth-layer" data-depth="34" data-tilt-card>
+          <div className="blog-panel">
+            <div className="blog-panel-bar px-dots">
+              <span className="blog-panel-title">
+                <span className="nf" aria-hidden="true">&#xf02d;</span> blog.index
+              </span>
+              <span className="blog-panel-meta">
+                [{posts.length} {posts.length === 1 ? "post" : "posts"}]
+              </span>
+            </div>
 
-          <div className="blog-list">
-            {posts.length === 0 && (
-              <div className="drawer-empty">
-                <p className="empty-title">no posts yet</p>
-                <p className="small">the terminal is warming up — first entry soon.</p>
-              </div>
-            )}
-            {posts.map((p, i) => (
-              <button
-                className="blog-row"
-                key={p.id}
-                type="button"
-                data-reveal
-                onClick={() => openWin(p.id)}
-              >
-                <span className="blog-index" aria-hidden="true">
-                  {String(i + 1).padStart(3, "0")}
-                </span>
-                <span className="blog-date">{p.date}</span>
-                <span className="blog-main">
-                  <span className="blog-title">{p.title}</span>
-                  <span className="blog-excerpt">{p.excerpt}</span>
-                </span>
-                <span className="blog-go nf" aria-hidden="true">&#xf0c1;</span>
-              </button>
-            ))}
+            <div className="blog-list">
+              {posts.length === 0 && (
+                <div className="drawer-empty">
+                  <p className="empty-title">no posts yet</p>
+                  <p className="small">the terminal is warming up — first entry soon.</p>
+                </div>
+              )}
+              {posts.map((p, i) => (
+                <button
+                  className="blog-row"
+                  key={p.id}
+                  type="button"
+                  data-reveal
+                  onClick={() => openWin(p.id)}
+                >
+                  <span className="blog-index" aria-hidden="true">
+                    {String(i + 1).padStart(3, "0")}
+                  </span>
+                  <span className="blog-date">{p.date}</span>
+                  <span className="blog-main">
+                    <span className="blog-title">{p.title}</span>
+                    <span className="blog-excerpt">{p.excerpt}</span>
+                  </span>
+                  <span className="blog-go nf" aria-hidden="true">&#xf0c1;</span>
+                </button>
+              ))}
+            </div>
           </div>
         </div>
 
-        <div className="blog-actions">
+        <div className="blog-actions" data-depth="40">
           <button className="btn" type="button" onClick={() => openWin()}>
             <span className="nf" aria-hidden="true">&#xf02d;</span>
             <span>see more</span>

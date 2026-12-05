@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { gsap } from "gsap";
 import { EMAIL, type Experience } from "@/src/lib/data";
 import type { WorkData, ExperienceData } from "@/src/app/page";
+import { ArchText, SecLabel } from "./arch-text";
 type WorkItem = WorkData;
 
 type DrawerKind = "works" | "about";
@@ -196,12 +197,10 @@ export default function About({
     <>
       <section className="about" id="about">
         <div className="container">
-          <p className="sec-label">
-            <span className="sec-index">01</span> about
-          </p>
+          <SecLabel index="01" label="about" />
 
           <div className="about-grid">
-            <div className="about-side left">
+            <div className="about-side left" data-depth="32">
               <button
                 className="text-link"
                 id="open-works"
@@ -214,17 +213,34 @@ export default function About({
               </button>
             </div>
 
-            <div>
-              <p className="about-copy" data-reveal data-parallax="4">
-                i am bram — a fullstack developer who cares about the{" "}
-                <span className="dim">details most people scroll past.</span>
+            <div className="depth-layer" data-depth="10">
+              <p
+                className="about-copy"
+                data-reveal
+                data-arch="20"
+                aria-label="i am bram — a fullstack developer who cares about the details most people scroll past."
+              >
+                <ArchText
+                  mode="words"
+                  segments={[
+                    { text: "i am bram — a fullstack developer who cares about the " },
+                    { text: "details most people scroll past.", className: "dim" },
+                  ]}
+                />
               </p>
-              <p className="about-note">
-                banjarmasin, indonesia — building at reddev
+              <p
+                className="about-note"
+                data-arch="10"
+                aria-label="banjarmasin, indonesia — building at reddev"
+              >
+                <ArchText
+                  mode="words"
+                  segments={[{ text: "banjarmasin, indonesia — building at reddev" }]}
+                />
               </p>
             </div>
 
-            <div className="about-side right">
+            <div className="about-side right" data-depth="32">
               <button
                 className="text-link flip"
                 id="open-about"

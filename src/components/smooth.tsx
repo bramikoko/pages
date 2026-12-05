@@ -68,12 +68,14 @@ export default function SmoothScroll({ children }: { children: ReactNode }) {
           start: () => scroll.start(),
         };
 
+        const cleanupEffects = setupGlobalEffects();
+
         destroy = () => {
+          cleanupEffects();
           scroll.destroy();
           window.__loco = undefined;
         };
 
-        setupGlobalEffects();
         ScrollTrigger.refresh();
       } catch {
         // smooth scroll failed to boot (import/network error) — fall back
@@ -93,10 +95,12 @@ export default function SmoothScroll({ children }: { children: ReactNode }) {
 }
 
 /* ------------------------------------------------------------------ */
-/* gsap effects layer: reveals, progress bar, cursor, magnetic buttons */
+/* gsap effects layer: reveals, 3d parallax, center-arch, cursor, ui  */
 /* ------------------------------------------------------------------ */
 
-function setupGlobalEffects() {
+function setupGlobalEffects(): () => void {
+  const cleanups: Array<() => void> = [];
+
   // 1. scroll reveals — anything with [data-reveal] rises in fluidly.
   //     the reveal tween is shared so the mutation observer below can
   //     reuse the exact same motion for content added after load
@@ -136,9 +140,9 @@ function setupGlobalEffects() {
     ScrollTrigger.refresh();
   });
   mo.observe(document.body, { childList: true, subtree: true });
+  cleanups.push(() => mo.disconnect());
 
-  // 1b. parallax drift — [data-parallax="8"] floats the element as you scroll
-  //     (amounts are amplified so the depth actually reads)
+  // 1b. legacy parallax drift — [data-parallax="8"]
   gsap.utils.toArray<HTMLElement>("[data-parallax]").forEach((el) => {
     const amt = parseFloat(el.dataset.parallax || "8") * 2.6;
     gsap.fromTo(
@@ -157,6 +161,224 @@ function setupGlobalEffects() {
     );
   });
 
+  // 1c. 3D depth parallax layers — [data-depth] separates background,
+  //     midground, and foreground cards with optional perspective pitch
+  const isPhone = window.matchMedia("(max-width: 640px)").matches;
+  const isCompact = window.matchMedia("(max-width: 900px)").matches;
+  gsap.utils.toArray<HTMLElement>("[data-depth]").forEach((el) => {
+    if (el.hasAttribute("data-depth-desktop") && isPhone) return;
+    const depth = parseFloat(el.dataset.depth || "24");
+    const amp = isPhone ? depth * 0.45 : isCompact ? depth * 0.6 : depth;
+    const tilt = el.hasAttribute("data-tilt-card") && !isPhone;
+    const trigger = el.closest("section") ?? el;
+
+    if (tilt) {
+      const tl = gsap.timeline({
+        scrollTrigger: {
+          trigger,
+          start: "top bottom",
+          end: "bottom top",
+          scrub: 0.75,
+        },
+      });
+      tl.fromTo(
+        el,
+        { y: amp, rotationX: 3.0, scale: 0.984, transformPerspective: 1100 },
+        { y: 0, rotationX: 0, scale: 1, transformPerspective: 1100, ease: "none", duration: 0.5 },
+      ).to(
+        el,
+        { y: -amp, rotationX: -3.0, scale: 0.984, transformPerspective: 1100, ease: "none", duration: 0.5 },
+      );
+    } else {
+      gsap.fromTo(
+        el,
+        { y: amp },
+        {
+          y: -amp,
+          ease: "none",
+          scrollTrigger: {
+            trigger,
+            start: "top bottom",
+            end: "bottom top",
+            scrub: 0.75,
+          },
+        },
+      );
+    }
+  });
+
+  // 1d. center-arch scroll curve — horizontal text & section labels bow
+  //     upward in the middle when scrolling down, downward when scrolling up,
+  //     with outer ends anchored and spring settle back to flat
+  type ArchItem = { el: HTMLElement; arch: number };
+  type ArchGroup = {
+    container: HTMLElement;
+    amp: number;
+    visible: boolean;
+    items: ArchItem[];
+  };
+  type ArchMid = { el: HTMLElement; container: HTMLElement; visible: boolean };
+
+  const archGroups: ArchGroup[] = Array.from(
+    document.querySelectorAll<HTMLElement>("[data-arch]"),
+  ).map((container) => ({
+    container,
+    amp: parseFloat(container.dataset.arch || "20"),
+    visible: false,
+    items: [],
+  }));
+
+  const archMids: ArchMid[] = Array.from(
+    document.querySelectorAll<HTMLElement>("[data-arch-mid]"),
+  ).map((el) => ({
+    el,
+    container: el.closest<HTMLElement>(".sec-label") ?? el,
+    visible: false,
+  }));
+
+  if (archGroups.length || archMids.length) {
+    const measureArch = () => {
+      for (const group of archGroups) {
+        const nodes = Array.from(
+          group.container.querySelectorAll<HTMLElement>("[data-arch-item]"),
+        );
+        if (!nodes.length) {
+          group.items = [];
+          continue;
+        }
+        let minX = Infinity;
+        let maxX = -Infinity;
+        for (const n of nodes) {
+          const left = n.offsetLeft;
+          const right = left + n.offsetWidth;
+          if (left < minX) minX = left;
+          if (right > maxX) maxX = right;
+        }
+        const midX = (minX + maxX) * 0.5;
+        const halfSpan = Math.max(70, (maxX - minX) * 0.5);
+        group.items = nodes.map((n) => {
+          const nx = (n.offsetLeft + n.offsetWidth * 0.5 - midX) / halfSpan;
+          const c = Math.min(1, Math.abs(nx));
+          const arch = Math.pow(Math.cos(c * Math.PI * 0.5), 1.35);
+          return { el: n, arch };
+        });
+      }
+    };
+
+    measureArch();
+    window.addEventListener("resize", measureArch);
+    let fontDisposed = false;
+    document.fonts?.ready.then(() => {
+      if (!fontDisposed) measureArch();
+    });
+
+    const archIo = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          const g = archGroups.find((x) => x.container === entry.target);
+          if (g) {
+            g.visible = entry.isIntersecting;
+            if (!g.visible) {
+              for (const item of g.items) {
+                if (item.el.style.transform) item.el.style.transform = "";
+              }
+            }
+          }
+          const m = archMids.find((x) => x.container === entry.target);
+          if (m) {
+            m.visible = entry.isIntersecting;
+            if (!m.visible && m.el.style.transform) m.el.style.transform = "";
+          }
+        }
+      },
+      { rootMargin: "120px 0px" },
+    );
+    for (const g of archGroups) archIo.observe(g.container);
+    for (const m of archMids) archIo.observe(m.container);
+
+    let prevScrollY = window.scrollY;
+    let bend = 0;
+    let bendVel = 0;
+    let wasActive = false;
+
+    const clearArch = () => {
+      for (const g of archGroups) {
+        for (const item of g.items) {
+          if (item.el.style.transform) item.el.style.transform = "";
+        }
+      }
+      for (const m of archMids) {
+        if (m.el.style.transform) m.el.style.transform = "";
+      }
+      wasActive = false;
+    };
+
+    const tickArch = (_time: number, deltaMs: number) => {
+      const curY = window.scrollY;
+      const dy = curY - prevScrollY;
+      prevScrollY = curY;
+
+      const hasVisible =
+        archGroups.some((g) => g.visible) || archMids.some((m) => m.visible);
+      if (!hasVisible && !wasActive) return;
+
+      const dt = Math.min(0.05, Math.max(0.001, deltaMs / 1000));
+      const jumped = Math.abs(dy) > window.innerHeight * 1.2;
+      const rawSpeed = !jumped ? dy / Math.max(dt * 60, 0.25) : 0;
+      const target = hasVisible ? Math.tanh(rawSpeed / 11) : 0;
+
+      const stiffness = 68;
+      const damping = 12.6;
+      const accel = (target - bend) * stiffness - bendVel * damping;
+      bendVel += accel * dt;
+      bend += bendVel * dt;
+
+      if (
+        Math.abs(bend) < 0.0015 &&
+        Math.abs(bendVel) < 0.0015 &&
+        Math.abs(target) < 0.0015
+      ) {
+        if (wasActive) {
+          bend = 0;
+          bendVel = 0;
+          clearArch();
+        }
+        return;
+      }
+
+      wasActive = true;
+      const small = window.innerWidth <= 640;
+      const scale = small ? 0.65 : 1;
+
+      for (const g of archGroups) {
+        if (!g.visible) continue;
+        const amp = g.amp * scale;
+        for (const item of g.items) {
+          const y = -item.arch * amp * bend;
+          item.el.style.transform =
+            Math.abs(y) < 0.05 ? "" : `translate3d(0,${y.toFixed(2)}px,0)`;
+        }
+      }
+
+      const midY = -11 * scale * bend;
+      const midTf =
+        Math.abs(midY) < 0.05 ? "" : `translate3d(0,${midY.toFixed(2)}px,0)`;
+      for (const m of archMids) {
+        if (!m.visible) continue;
+        m.el.style.transform = midTf;
+      }
+    };
+
+    gsap.ticker.add(tickArch);
+    cleanups.push(() => {
+      fontDisposed = true;
+      archIo.disconnect();
+      gsap.ticker.remove(tickArch);
+      window.removeEventListener("resize", measureArch);
+      clearArch();
+    });
+  }
+
   // 2. thin scroll progress line pinned to the very top
   const bar = document.createElement("div");
   bar.className = "scroll-progress";
@@ -166,6 +388,7 @@ function setupGlobalEffects() {
     ease: "none",
     scrollTrigger: { start: 0, end: "max", scrub: 0.3 },
   });
+  cleanups.push(() => bar.remove());
 
   // 3. custom square cursor (difference blend) — desktop pointers only
   if (window.matchMedia("(hover: hover) and (pointer: fine)").matches) {
@@ -205,6 +428,13 @@ function setupGlobalEffects() {
     window.addEventListener("mousemove", move, { passive: true });
     window.addEventListener("mouseover", over, { passive: true });
     window.addEventListener("mouseout", over, { passive: true });
+    cleanups.push(() => {
+      window.removeEventListener("mousemove", move);
+      window.removeEventListener("mouseover", over);
+      window.removeEventListener("mouseout", over);
+      dot.remove();
+      ring.remove();
+    });
   }
 
   // 4. magnetic pull on depth buttons
@@ -213,14 +443,20 @@ function setupGlobalEffects() {
     const xTo = gsap.quickTo(btn, "x", { duration: 0.3, ease: "power3.out" });
     const yTo = gsap.quickTo(btn, "y", { duration: 0.3, ease: "power3.out" });
 
-    btn.addEventListener("mousemove", (e) => {
+    const onMove = (e: MouseEvent) => {
       const r = btn.getBoundingClientRect();
       xTo((e.clientX - r.left - r.width / 2) * 0.18);
       yTo((e.clientY - r.top - r.height / 2) * 0.3);
-    });
-    btn.addEventListener("mouseleave", () => {
+    };
+    const onLeave = () => {
       xTo(0);
       yTo(0);
+    };
+    btn.addEventListener("mousemove", onMove);
+    btn.addEventListener("mouseleave", onLeave);
+    cleanups.push(() => {
+      btn.removeEventListener("mousemove", onMove);
+      btn.removeEventListener("mouseleave", onLeave);
     });
   });
 
@@ -233,6 +469,10 @@ function setupGlobalEffects() {
       scrollTrigger: { trigger: label, start: "top 90%", once: true },
     });
   });
+
+  return () => {
+    cleanups.forEach((fn) => fn());
+  };
 }
 
 export function scrollToSection(hash: string) {
