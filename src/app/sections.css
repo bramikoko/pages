@@ -1068,6 +1068,7 @@
 
 .skills-stage {
   height: 100vh;
+  padding: 4.5rem 0 1.75rem;
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -1077,50 +1078,27 @@
   padding: 0 1.5rem;
   max-width: 1200px;
   width: 100%;
-  margin: 0 auto 2rem;
+  margin: 0 auto 1.75rem;
 }
 
-/* horizontal travel meter — ascii bracket + pixel track; fades in only
-   while the horizontal scroll is active */
-.skills-progress {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.45rem;
-  margin: 2.2rem auto 0;
-  width: max-content;
-  opacity: 0;
-  visibility: hidden;
+.skills-head .sec-label {
+  margin-bottom: 1.4rem;
 }
 
-.skills-progress .bracket {
-  font-family: var(--mono);
-  font-size: 1.05rem;
-  line-height: 1;
-  color: var(--ink);
-}
-
-.skills-progress .track {
-  position: relative;
-  width: 220px;
-  height: 10px;
-  overflow: hidden;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10'%3E%3Crect x='0' y='0' width='1' height='1' fill='%23202020'/%3E%3C/svg%3E");
-  border: 1px solid var(--line2);
-}
-
-.skills-progress .track i {
-  position: absolute;
-  inset: 0;
-  background: var(--ink);
-  transform: scaleX(0);
-  transform-origin: left;
+@media (min-width: 901px) {
+  .skills-viewport .sec-label,
+  .skills-viewport .skills-head-drift,
+  .skills-viewport .row-label-slot,
+  .skills-viewport .skill-empty-slot,
+  .skills-viewport .skill-slot {
+    will-change: transform;
+  }
 }
 
 .skills-track {
   display: flex;
   flex-direction: column;
-  gap: 2rem;
+  gap: clamp(2rem, 3.6vh, 2.75rem);
   padding: 0 1.5rem;
   width: 100%;
 }
@@ -1141,13 +1119,13 @@
 .skill-row {
   display: flex;
   flex-direction: column;
-  gap: 0.8rem;
+  gap: 1rem;
 }
 
 /* soft row pinned to the stage — rendered outside the track when it
    has too few cards to travel */
 .skill-row.static {
-  margin-top: 2rem;
+  margin-top: clamp(2rem, 3.6vh, 2.75rem);
   padding: 0 1.5rem;
   width: 100%;
 }
@@ -1159,6 +1137,18 @@
   /* stacking anchor for the hover sparks — they spawn in this layer so
      they emerge from BEHIND the cards */
   position: relative;
+}
+
+/* wave-transform wrapper for each card — keeps the scroll bend/tilt
+   isolated from the inner .skill-card's reveal and hover lift */
+.skill-slot {
+  flex-shrink: 0;
+  position: relative;
+  z-index: 1;
+}
+
+.skills:not(.no-pin) .row-cards:not(.centered) .skill-slot {
+  will-change: transform;
 }
 
 /* rows under the scroll threshold sit centered in the viewport —
@@ -1175,7 +1165,14 @@
    fill a scrolling row it renders OUTSIDE the traveling track and never
    moves while the hard cards pass; the margin replaces the track gap
    and the padding mirrors the track's side padding */
+.row-label-slot {
+  position: relative;
+  z-index: 3;
+  align-self: center;
+}
+
 .row-label {
+  display: inline-block;
   font-size: 0.68rem;
   letter-spacing: 0.18em;
   color: var(--ink-dim);
@@ -1183,10 +1180,14 @@
   text-align: center;
   /* solid chip — faint text floating on the animated ascii background
      was unreadable, so the label sits on its own surface */
-  align-self: center;
   background: var(--bg);
   border: 1px solid var(--line2);
   padding: 0.3rem 0.7rem;
+}
+
+.skill-empty-slot {
+  align-self: center;
+  max-width: 100%;
 }
 
 .row-label::before {
@@ -1308,23 +1309,55 @@
   border-color: #555;
 }
 
-/* no row overflows — no pin, no travel meter; native scroll fallback
-   for narrow screens where a centered row still overflows */
-.skills.no-pin .skills-track {
-  width: 100%;
-}
-
-.skills.no-pin .skills-progress {
-  display: none;
+/* no row overflows — no pin, no sticky lock, no travel meter; centered
+   cleanly within the page container so all skills breathe on one screen */
+@media (min-width: 901px) {
+  .skills.no-pin {
+    padding: 7rem 0;
+  }
 }
 
 .skills.no-pin .skills-viewport {
-  overflow-x: auto;
-  scrollbar-width: none;
+  position: static;
+  overflow: visible;
 }
 
-.skills.no-pin .skills-viewport::-webkit-scrollbar {
-  display: none;
+.skills.no-pin .skills-stage {
+  height: auto;
+  padding: 0;
+  justify-content: flex-start;
+}
+
+.skills.no-pin .skills-head {
+  margin: 0 auto 2.5rem;
+}
+
+.skills.no-pin .skills-head .sec-label {
+  margin-bottom: 2.5rem;
+}
+
+.skills.no-pin .skills-track {
+  width: 100%;
+  max-width: 1200px;
+  margin: 0 auto;
+  gap: 2.5rem;
+}
+
+.skills.no-pin .skill-row.static {
+  max-width: 1200px;
+  margin: 2.5rem auto 0;
+}
+
+.skills.no-pin .row-cards.centered {
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.skills.wrapped .skill-card.tall,
+.skills.wrapped .skill-card.short,
+.skills.wrapped .skill-card.mid {
+  height: 158px;
+  margin-top: 0;
 }
 
 .skill-card.soft .skill-icon {
@@ -1405,7 +1438,7 @@
      the border + offset shadow still keep them defined */
   background: var(--bg2);
   padding: 1rem 1.1rem;
-  width: 300px;
+  width: 268px;
   flex-shrink: 0;
   text-align: left;
   color: var(--ink);
@@ -2293,36 +2326,102 @@ html:not([data-theme="light"]) .dino-wrap canvas {
   }
 }
 
-/* mobile skills — a tap-to-expand list instead of the horizontal
-   stage; same data, no scroll gymnastics */
+/* mobile skills — nested collapse: outer group (hard / soft) → inner skill info */
 .skills-mobile {
   display: none;
   padding: 0 24px 5rem;
 }
 
-.skm-group + .skm-group {
-  margin-top: 3rem;
+.skills-mobile .skills-head {
+  padding: 0;
+  margin-bottom: 1.75rem;
 }
 
-.skm-label {
-  display: block;
-  margin-bottom: 0.6rem;
-  font-size: 0.72rem;
-  letter-spacing: 0.2em;
+.skm-group {
+  border: 1px solid var(--line2);
+  background: var(--panel-glass);
+  backdrop-filter: blur(12px) saturate(1.1);
+  box-shadow: 4px 4px 0 0 var(--line2);
+}
+
+.skm-group + .skm-group {
+  margin-top: 1.25rem;
+}
+
+.skm-group.open {
+  border-color: var(--ink-dim);
+}
+
+.skm-group-head {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  width: 100%;
+  min-height: 52px;
+  padding: 0.95rem 1.05rem;
+  background: none;
+  border: 0;
+  font-family: var(--mono);
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+
+.skm-group.open .skm-group-head {
+  border-bottom: 1px solid var(--line);
+}
+
+.skm-group-head:active {
+  background: var(--hover-wash);
+}
+
+.skm-group-title {
+  flex: 1;
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  color: var(--ink);
+}
+
+.skm-group-title::before {
+  content: "▸ ";
   color: var(--ink-dim);
+}
+
+.skm-group-count {
+  font-size: 0.72rem;
+  color: var(--ink-faint);
+}
+
+.skm-group-body {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.skm-group.open .skm-group-body {
+  grid-template-rows: 1fr;
+}
+
+.skm-group-body > div {
+  overflow: hidden;
+}
+
+.skm-group-inner {
+  padding: 0.85rem 0.9rem 0.35rem;
+}
+
+.skm-group-inner .skill-empty-slot {
+  margin-bottom: 0.65rem;
 }
 
 .skm-item {
   border: 1px solid var(--line2);
-  /* frosted glass — the animated ascii canvas shows through blurred,
-     same treatment as the empty states. unprefixed backdrop-filter
-     only (see .nav merge-drop note) */
-  background: var(--row-hover);
-  backdrop-filter: blur(12px) saturate(1.1);
-  padding: 0 1rem;
-  margin-bottom: 0.8rem;
+  background: var(--bg2);
+  padding: 0 0.9rem;
+  margin-bottom: 0.75rem;
   /* hard offset shadow, same family as the panels */
-  box-shadow: 4px 4px 0 0 var(--line2);
+  box-shadow: 3px 3px 0 0 var(--line2);
 }
 
 .skm-item.open {
@@ -2415,6 +2514,7 @@ html:not([data-theme="light"]) .dino-wrap canvas {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .skm-group-body,
   .skm-body,
   .skm-inner .skill-bar i {
     transition: none;
@@ -2456,9 +2556,12 @@ html:not([data-theme="light"]) .dino-wrap canvas {
 
   /* the horizontal stage only makes sense with a wide viewport */
   .skills-viewport,
-  .skills-scroll-space,
-  .skills-progress {
+  .skills-scroll-space {
     display: none;
+  }
+
+  .skill-empty-slot {
+    width: 100%;
   }
 
   /* the empty-state card follows its container on every screen —

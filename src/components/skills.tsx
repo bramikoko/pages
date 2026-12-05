@@ -18,8 +18,6 @@ export default function Skills({
   const root = useRef<HTMLElement>(null);
   const spaceRef = useRef<HTMLDivElement>(null);
   const trackRef = useRef<HTMLDivElement>(null);
-  const progRef = useRef<HTMLElement>(null);
-  const progWrapRef = useRef<HTMLDivElement>(null);
   const winRef = useRef<HTMLDivElement>(null);
   const backdropRef = useRef<HTMLDivElement>(null);
   const barRef = useRef<HTMLElement>(null);
@@ -29,43 +27,72 @@ export default function Skills({
   // trapped by the section's stacking context and slide under the nav
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
-  // which mobile accordion rows are expanded
+  // which mobile group & skill accordion rows are expanded
+  const [openGroups, setOpenGroups] = useState<Set<"hard" | "soft">>(new Set());
   const [open, setOpen] = useState<Set<string>>(new Set());
+  const mobileRef = useRef<HTMLDivElement>(null);
 
   // whether a row travels is decided by MEASURED overflow, not card
-  // count: a row that fits the viewport renders static and centered —
-  // visible immediately, no scroll needed. the count guess below only
-  // covers the first paint; useLayoutEffect corrects it before the user
-  // can see a wrong layout
-  const SCROLL_MIN = 6;
+  // count: a row that fits the viewport (or all skills fitting together
+  // cleanly on one desktop screen) renders static — visible immediately,
+  // no horizontal scroll needed. the count guess below only covers the
+  // first paint; useLayoutEffect corrects it before paint
+  const SCROLL_MIN = 5;
   const [hardFits, setHardFits] = useState(skills.length < SCROLL_MIN);
   const [softFits, setSoftFits] = useState(softSkills.length < SCROLL_MIN);
+  const [wrapped, setWrapped] = useState(false);
   const needsScroll = !(hardFits && softFits);
 
   // measure each row's real content width (cards + gaps) against the
-  // viewport; resize re-measures. offsetWidth works wherever the row is
-  // rendered — in the traveling track or pinned static outside it
+  // viewport; resize re-measures. if a single row overflows slightly but
+  // all skills together still fit comfortably inside one screen as a
+  // centered wrapped grid, render static on one screen with no scroll
   useLayoutEffect(() => {
+    const GAP = 20; // 1.25rem
+    const DEFAULT_CARD_W = 268;
     const measure = () => {
       const el = root.current;
       if (!el) return;
-      const available = window.innerWidth - 48; // 1.5rem side padding
-      const widthOf = (name: string) => {
-        const row = el.querySelector(`[data-row="${name}"]`);
-        // a missing row means empty data: it fits (its empty-state notice
-        // renders instead). returning Infinity here made the empty soft
-        // row flip into the track and its notice never appear
-        if (!row) return 0;
-        const cards = row.querySelectorAll<HTMLElement>(".skill-card");
-        if (!cards.length) return 0; // empty row always fits
-        let w = 0;
-        cards.forEach((c) => (w += c.offsetWidth));
-        return w + 20 * (cards.length - 1); // 1.25rem gaps
-      };
-      const hardNext = widthOf("hard") <= available;
-      const softNext = widthOf("soft") <= available;
-      setHardFits((prev) => (prev === hardNext ? prev : hardNext));
-      setSoftFits((prev) => (prev === softNext ? prev : softNext));
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const available = vw - 48; // 1.5rem side padding
+
+      const sampleCard = el.querySelector<HTMLElement>(".skill-card");
+      const cardW = sampleCard?.offsetWidth || DEFAULT_CARD_W;
+
+      const rowWidth = (count: number) =>
+        count === 0 ? 0 : count * cardW + (count - 1) * GAP;
+
+      const hardSingle = rowWidth(skills.length) <= available;
+      const softSingle = rowWidth(softSkills.length) <= available;
+
+      if (hardSingle && softSingle) {
+        setHardFits((prev) => (prev ? prev : true));
+        setSoftFits((prev) => (prev ? prev : true));
+        setWrapped((prev) => (prev ? false : prev));
+        return;
+      }
+
+      const containerW = Math.min(available, 1200 - 48);
+      const cols = Math.max(1, Math.floor((containerW + GAP) / (cardW + GAP)));
+      const hardRows = skills.length === 0 ? 1 : Math.ceil(skills.length / cols);
+      const softRows = softSkills.length === 0 ? 1 : Math.ceil(softSkills.length / cols);
+      const ROW_H = 158;
+      const estHeight =
+        165 +
+        (44 + hardRows * ROW_H + Math.max(0, hardRows - 1) * GAP) +
+        40 +
+        (44 + softRows * ROW_H + Math.max(0, softRows - 1) * GAP);
+
+      if (cols >= 2 && estHeight <= vh - 88) {
+        setHardFits((prev) => (prev ? prev : true));
+        setSoftFits((prev) => (prev ? prev : true));
+        setWrapped((prev) => (prev ? prev : true));
+      } else {
+        setHardFits((prev) => (prev === hardSingle ? prev : hardSingle));
+        setSoftFits((prev) => (prev === softSingle ? prev : softSingle));
+        setWrapped((prev) => (prev ? false : prev));
+      }
     };
     measure();
     window.addEventListener("resize", measure);
@@ -97,7 +124,7 @@ export default function Skills({
   // the reduced-motion guard matches the drawer's .burst-px behavior
   const spawnSparks = (card: HTMLElement) => {
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const layer = card.parentElement; // .skills-cards — shared stacking parent
+    const layer = card.closest<HTMLElement>(".row-cards") ?? card.parentElement; // .row-cards — shared stacking parent
     if (!layer) return;
     const now = Date.now();
     const last = Number(card.dataset.sparkAt ?? 0);
@@ -173,59 +200,53 @@ export default function Skills({
       });
     });
     return () => cleaners.forEach((fn) => fn());
-    // re-run when the fit states flip: moving a row between the track
+    // re-run when fit/wrap states flip: moving a row between the track
     // and the static branch remounts its cards, and listeners attached
-    // to the old elements would be lost — the soft row's hover died
-    // exactly this way
-  }, [hardFits, softFits]);
+    // to the old elements would be lost
+  }, [skills, softSkills, hardFits, softFits, wrapped]);
 
-  // the horizontal stage — sticky viewport + spacer instead of
-  // ScrollTrigger pin: the browser handles the stick, so entering and
-  // leaving the section cannot snap even on fast scrolls
+  // the horizontal stage + unified fluid "meleyot" wave across the whole
+  // skills section (labels, heading words, traveling rows, static cards,
+  // and empty states) so nothing sits frozen while scrolling
   useEffect(() => {
     gsap.registerPlugin(ScrollTrigger);
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
     const ctx = gsap.context(() => {
       gsap.matchMedia().add("(min-width: 901px)", () => {
+        const el = root.current;
         const track = trackRef.current;
-        // everything fits → fully static: no tween, no trigger, no
-        // travel room. the section starts visible without any scrolling
-        if (!track || !needsScroll) {
-          if (spaceRef.current) spaceRef.current.style.height = "0px";
-          return;
-        }
+        const space = spaceRef.current;
+        if (!el || !track) return;
 
-        // travel distance is per-row: each overflowing row travels just
-        // far enough to clear the viewport, so a short row stops moving
-        // instead of sliding off screen with the long one
         const travelRows = () =>
           Array.from(track.querySelectorAll<HTMLElement>(".row-cards:not(.centered)"));
         const distance = () => {
           const rows = travelRows();
           if (!rows.length) return 0;
-          return Math.max(...rows.map((r) => r.scrollWidth)) - window.innerWidth + 48;
+          return Math.max(0, Math.max(...rows.map((r) => r.scrollWidth)) - window.innerWidth + 48);
         };
-        const skewSetter = gsap.quickSetter(".skill-card", "skewX", "deg");
-        const skewProxy = { v: 0 };
-        const progInner = progRef.current;
-        const progWrap = progWrapRef.current;
-        const STEPS = 16; // blocky pixel fill — progress snaps to blocks
 
-        // travel room comes from a plain spacer div + CSS sticky — NOT
-        // ScrollTrigger pin (the fixed-position swap at pin engage/release
-        // is what snapped on fast scrolls)
-        const space = spaceRef.current;
+        const rows = needsScroll ? travelRows() : [];
         const setSpace = () => {
           if (!space) return;
-          space.style.height = needsScroll
-            ? `${distance() + window.innerHeight * 0.4}px`
-            : "0px";
+          space.style.height =
+            needsScroll && rows.length ? `${distance() + window.innerHeight * 0.4}px` : "0px";
         };
         setSpace();
-        ScrollTrigger.addEventListener("refreshInit", setSpace);
 
-        gsap.to(travelRows(), {
-          x: (_i, el) => -(el.scrollWidth - window.innerWidth + 48),
+        if (!needsScroll || !rows.length || !space) {
+          el.querySelectorAll<HTMLElement>(
+            ".skills-viewport .sec-label, .skills-viewport .skills-head-drift, .skills-viewport .row-label-slot, .skills-viewport .skill-empty-slot, .skills-viewport .skill-slot",
+          ).forEach((node) => {
+            if (node.style.transform) node.style.transform = "";
+          });
+          return;
+        }
+
+        ScrollTrigger.addEventListener("refreshInit", setSpace);
+        const hTween = gsap.to(rows, {
+          x: (_i, rowEl) => -(rowEl.scrollWidth - window.innerWidth + 48),
           // in-out easing — the travel eases in when the stick engages and
           // eases out when it releases
           ease: "power2.inOut",
@@ -235,43 +256,206 @@ export default function Skills({
             trigger: space,
             start: "top bottom",
             end: () => `+=${distance() + window.innerHeight * 0.4}`,
-            scrub: 1.2,
+            scrub: 1.15,
             invalidateOnRefresh: true,
-            onUpdate: (self) => {
-              const skew = gsap.utils.clamp(-8, 8, self.getVelocity() / -350);
-              if (Math.abs(skew) > Math.abs(skewProxy.v)) {
-                skewProxy.v = skew;
-                gsap.to(skewProxy, {
-                  v: 0,
-                  duration: 0.8,
-                  ease: "power3.out",
-                  overwrite: true,
-                  onUpdate: () => skewSetter(skewProxy.v),
-                });
-              }
-              if (progInner) {
-                // quantize to blocks; mapped through the same ease as the
-                // track so the meter stays in sync with the eased travel
-                const eased = gsap.parseEase("power2.inOut")(self.progress);
-                gsap.set(progInner, {
-                  scaleX: Math.round(eased * STEPS) / STEPS,
-                });
-              }
-              if (progWrap) {
-                gsap.to(progWrap, {
-                  autoAlpha: self.isActive ? 1 : 0,
-                  duration: 0.25,
-                  overwrite: "auto",
-                });
-              }
-            },
           },
         });
+
+        if (reduced) {
+          return () => {
+            ScrollTrigger.removeEventListener("refreshInit", setSpace);
+          };
+        }
+
+        type SlotMetric = { el: HTMLElement; centerOffset: number };
+        type RowMetric = { el: HTMLElement; originLeft: number; slots: SlotMetric[] };
+        type StaticMetric = { el: HTMLElement; screenCx: number };
+        type DriftTarget = { el: HTMLElement; amp: number };
+
+        let travelMetrics: RowMetric[] = [];
+        let staticMetrics: StaticMetric[] = [];
+        let driftTargets: DriftTarget[] = [];
+
+        const measureWave = () => {
+          travelMetrics = rows.map((row) => {
+            const curX = Number(gsap.getProperty(row, "x")) || 0;
+            const originLeft = row.getBoundingClientRect().left - curX;
+            const slots = Array.from(row.querySelectorAll<HTMLElement>(".skill-slot")).map(
+              (slotEl) => ({
+                el: slotEl,
+                centerOffset: slotEl.offsetLeft + slotEl.offsetWidth * 0.5,
+              }),
+            );
+            return { el: row, originLeft, slots };
+          });
+
+          staticMetrics = Array.from(
+            el.querySelectorAll<HTMLElement>(".skills-viewport .row-cards.centered"),
+          ).flatMap((row) => {
+            const rowLeft = row.getBoundingClientRect().left;
+            return Array.from(row.querySelectorAll<HTMLElement>(".skill-slot")).map((slotEl) => ({
+              el: slotEl,
+              screenCx: rowLeft + slotEl.offsetLeft + slotEl.offsetWidth * 0.5,
+            }));
+          });
+
+          const secLabel = el.querySelector<HTMLElement>(".skills-viewport .sec-label");
+          const heading = el.querySelector<HTMLElement>(".skills-viewport .skills-head-drift");
+          const labelSlots = Array.from(
+            el.querySelectorAll<HTMLElement>(".skills-viewport .row-label-slot"),
+          );
+          const emptySlots = Array.from(
+            el.querySelectorAll<HTMLElement>(".skills-viewport .skill-empty-slot"),
+          );
+
+          driftTargets = [];
+          if (secLabel) driftTargets.push({ el: secLabel, amp: -8 });
+          if (heading) driftTargets.push({ el: heading, amp: -14 });
+          labelSlots.forEach((slotEl, idx) =>
+            driftTargets.push({ el: slotEl, amp: idx % 2 === 0 ? -10 : 8 }),
+          );
+          emptySlots.forEach((slotEl) => driftTargets.push({ el: slotEl, amp: -8 }));
+        };
+
+        measureWave();
+        ScrollTrigger.addEventListener("refreshInit", measureWave);
+        window.addEventListener("resize", measureWave);
+        let fontDisposed = false;
+        document.fonts?.ready.then(() => {
+          if (!fontDisposed) measureWave();
+        });
+
+        const leadRow = rows[0];
+        const st = hTween.scrollTrigger;
+        let prevX = Number(gsap.getProperty(leadRow, "x")) || 0;
+        let bend = 0;
+        let bendVel = 0;
+        let wasActive = false;
+
+        const syncPrev = () => {
+          prevX = Number(gsap.getProperty(leadRow, "x")) || 0;
+        };
+        ScrollTrigger.addEventListener("refresh", syncPrev);
+
+        const clearWave = () => {
+          for (const rm of travelMetrics) {
+            for (const s of rm.slots) {
+              if (s.el.style.transform) s.el.style.transform = "";
+            }
+          }
+          for (const s of staticMetrics) {
+            if (s.el.style.transform) s.el.style.transform = "";
+          }
+          for (const d of driftTargets) {
+            if (d.el.style.transform) d.el.style.transform = "";
+          }
+          wasActive = false;
+        };
+
+        // edge-only "meleyot" curve: center zone stays dead flat & level;
+        // only the outer left (up) and outer right (down) wings flex
+        const applyCardWave = (
+          slotEl: HTMLElement,
+          nx: number,
+          maxY: number,
+          currentBend: number,
+          driftX = 0,
+        ) => {
+          if (nx < -2 || nx > 2) {
+            if (slotEl.style.transform) slotEl.style.transform = "";
+            return;
+          }
+          const DEADZONE = 0.28;
+          const ax = Math.abs(nx);
+          const edgeT =
+            ax <= DEADZONE ? 0 : Math.min(1.22, (ax - DEADZONE) / (1 - DEADZONE));
+          const curve = edgeT * edgeT;
+          const dir = nx < 0 ? -1 : 1;
+
+          const y = dir * curve * maxY * currentBend;
+          const rot = edgeT * 5.2 * currentBend;
+
+          if (Math.abs(y) < 0.05 && Math.abs(rot) < 0.02 && Math.abs(driftX) < 0.05) {
+            if (slotEl.style.transform) slotEl.style.transform = "";
+            return;
+          }
+          slotEl.style.transform = `translate3d(${driftX.toFixed(2)}px,${y.toFixed(2)}px,0) rotate(${rot.toFixed(2)}deg)`;
+        };
+
+        const tickWave = (_time: number, deltaMs: number) => {
+          const curX = Number(gsap.getProperty(leadRow, "x")) || 0;
+          const dx = curX - prevX;
+          prevX = curX;
+
+          const active = Boolean(st?.isActive);
+          if (!active && dx === 0 && !wasActive) return;
+
+          const dt = Math.min(0.05, Math.max(0.001, deltaMs / 1000));
+          const vw = window.innerWidth;
+          const vh = window.innerHeight;
+          const jumped = Math.abs(dx) > vw * 0.6;
+
+          // driven strictly by horizontal scroll glide (starts only when horizontal scroll starts)
+          const rowSpeed = !jumped && active ? -dx / Math.max(dt * 60, 0.25) : 0;
+          const target = Math.tanh(rowSpeed / 9);
+
+          // slightly underdamped spring for elastic fluid feel
+          const stiffness = 64;
+          const damping = 12.2;
+          const accel = (target - bend) * stiffness - bendVel * damping;
+          bendVel += accel * dt;
+          bend += bendVel * dt;
+
+          if (
+            Math.abs(bend) < 0.0015 &&
+            Math.abs(bendVel) < 0.0015 &&
+            Math.abs(target) < 0.0015
+          ) {
+            if (wasActive) {
+              bend = 0;
+              bendVel = 0;
+              clearWave();
+            }
+            return;
+          }
+
+          wasActive = true;
+          const halfW = Math.max(1, vw * 0.5);
+          const maxCardY = Math.min(52, Math.max(26, Math.min(vw * 0.036, vh * 0.056)));
+
+          for (const rm of travelMetrics) {
+            const rowX = Number(gsap.getProperty(rm.el, "x")) || 0;
+            for (const s of rm.slots) {
+              const screenCx = rm.originLeft + rowX + s.centerOffset;
+              applyCardWave(s.el, (screenCx - halfW) / halfW, maxCardY, bend, 0);
+            }
+          }
+
+          for (const s of staticMetrics) {
+            applyCardWave(s.el, (s.screenCx - halfW) / halfW, maxCardY, bend, -6 * bend);
+          }
+
+          for (const d of driftTargets) {
+            d.el.style.transform = `translate3d(${(d.amp * bend).toFixed(2)}px,0,0)`;
+          }
+        };
+
+        gsap.ticker.add(tickWave);
+
+        return () => {
+          fontDisposed = true;
+          gsap.ticker.remove(tickWave);
+          ScrollTrigger.removeEventListener("refreshInit", setSpace);
+          ScrollTrigger.removeEventListener("refreshInit", measureWave);
+          ScrollTrigger.removeEventListener("refresh", syncPrev);
+          window.removeEventListener("resize", measureWave);
+          clearWave();
+        };
       });
     }, root);
 
     return () => ctx.revert();
-  }, [needsScroll, hardFits, softFits]);
+  }, [needsScroll, hardFits, softFits, wrapped, skills, softSkills]);
 
   // ------- skill modal (draggable, like the blog reader) -------
   const openSkill = useCallback((s: Skill, soft: boolean) => {
@@ -381,26 +565,29 @@ export default function Skills({
   // rows: real data only — no fake padding. the soft row's cards
   // flex wider so both rows still end at the same point -------
   const renderCard = (s: Skill, i: number, soft = false) => (
-    <button
-      key={`${soft ? "soft" : "hard"}-${s.name}-${i}`}
-      type="button"
-      data-reveal
-      className={`skill-card ${soft ? "soft" : ["tall", "short", "mid"][i % 3]}`}
-      onClick={() => openSkill(s, soft)}
-    >
-      <SkillIcon icon={s.icon} name={s.name} />
-      <div className="skill-name">{s.name}</div>
-      <div className="skill-pct">{s.pct}%</div>
-      <div className="skill-bar">
-        <i data-pct={s.pct} style={{ "--pct": `${s.pct}%` } as React.CSSProperties} />
-      </div>
-    </button>
+    <div className="skill-slot" key={`${soft ? "soft" : "hard"}-${s.name}-${i}`}>
+      <button
+        type="button"
+        data-reveal
+        className={`skill-card ${soft ? "soft" : ["tall", "short", "mid"][i % 3]}`}
+        onClick={() => openSkill(s, soft)}
+      >
+        <SkillIcon icon={s.icon} name={s.name} />
+        <div className="skill-name">{s.name}</div>
+        <div className="skill-pct">{s.pct}%</div>
+        <div className="skill-bar">
+          <i data-pct={s.pct} style={{ "--pct": `${s.pct}%` } as React.CSSProperties} />
+        </div>
+      </button>
+    </div>
   );
 
   const emptyRow = (label: string) => (
-    <div className="skill-row-empty">
-      <p className="empty-title">no {label} listed yet</p>
-      <p className="small">this shelf is still being stocked.</p>
+    <div className="skill-empty-slot">
+      <div className="skill-row-empty">
+        <p className="empty-title">no {label} listed yet</p>
+        <p className="small">this shelf is still being stocked.</p>
+      </div>
     </div>
   );
 
@@ -464,6 +651,15 @@ export default function Skills({
 
 
 
+  const toggleGroup = useCallback((group: "hard" | "soft") => {
+    setOpenGroups((prev) => {
+      const next = new Set(prev);
+      if (next.has(group)) next.delete(group);
+      else next.add(group);
+      return next;
+    });
+  }, []);
+
   const toggleSkm = useCallback((key: string) => {
     setOpen((prev) => {
       const next = new Set(prev);
@@ -471,6 +667,23 @@ export default function Skills({
       else next.add(key);
       return next;
     });
+  }, []);
+
+  // keep ScrollTrigger positions for lower sections accurate as mobile
+  // nested accordions expand/collapse
+  useEffect(() => {
+    const mobileEl = mobileRef.current;
+    if (!mobileEl) return;
+    let raf = 0;
+    const ro = new ResizeObserver(() => {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => ScrollTrigger.refresh());
+    });
+    ro.observe(mobileEl);
+    return () => {
+      cancelAnimationFrame(raf);
+      ro.disconnect();
+    };
   }, []);
 
   const skmItem = (s: Skill, key: string, soft: boolean) => {
@@ -508,16 +721,22 @@ export default function Skills({
   };
 
   return (
-    <section className={`skills${needsScroll ? "" : " no-pin"}`} id="skills" ref={root}>
+    <section
+      className={`skills${needsScroll ? "" : " no-pin"}${wrapped ? " wrapped" : ""}`}
+      id="skills"
+      ref={root}
+    >
       <div className="skills-viewport">
         <div className="skills-stage">
           <div className="skills-head">
             <p className="sec-label">
               <span className="sec-index">02</span> skills
             </p>
-            <h2 className="h-display" style={{ fontSize: "clamp(2rem, 5vw, 3.6rem)" }} data-reveal>
-              things i am <span className="outline">dangerous</span> with
-            </h2>
+            <div className="skills-head-drift">
+              <h2 className="h-display" style={{ fontSize: "clamp(2rem, 5vw, 3.6rem)" }} data-reveal>
+                things i am <span className="outline">dangerous</span> with
+              </h2>
+            </div>
           </div>
 
           {/* labels live in the row WRAPPERS, which never translate —
@@ -525,7 +744,9 @@ export default function Skills({
               skills" stay put while the cards pass under them */}
           <div className="skills-track" ref={trackRef}>
             <div className="skill-row" data-side="right">
-              <span className="row-label" data-reveal>hard skills</span>
+              <div className="row-label-slot">
+                <span className="row-label" data-reveal>hard skills</span>
+              </div>
               {skills.length === 0 ? (
                 emptyRow("hard skills")
               ) : (
@@ -542,7 +763,9 @@ export default function Skills({
                 hard cards pass; enough cards → it travels like the rest */}
             {!softFits && (
               <div className="skill-row" data-side="left">
-                <span className="row-label">soft skills</span>
+                <div className="row-label-slot">
+                  <span className="row-label" data-reveal>soft skills</span>
+                </div>
                 <div className="row-cards" data-row="soft">
                   {softSkills.map((s, i) => renderCard(s, i, true))}
                 </div>
@@ -552,7 +775,9 @@ export default function Skills({
 
           {softFits && (
             <div className="skill-row static" data-side="left">
-              <span className="row-label" data-reveal>soft skills</span>
+              <div className="row-label-slot">
+                <span className="row-label" data-reveal>soft skills</span>
+              </div>
               {softSkills.length === 0 ? (
                 emptyRow("soft skills")
               ) : (
@@ -562,24 +787,14 @@ export default function Skills({
               )}
             </div>
           )}
-
-          {/* horizontal travel meter — ascii bracket + pixel track, only
-              visible while the horizontal scroll is active */}
-          <div className="skills-progress" ref={progWrapRef} aria-hidden="true">
-            <span className="bracket">[</span>
-            <span className="track">
-              <i ref={progRef} />
-            </span>
-            <span className="bracket">]</span>
-          </div>
         </div>
       </div>
 
       {/* travel room for the sticky viewport — its height is set by js */}
       <div className="skills-scroll-space" ref={spaceRef} aria-hidden="true" />
 
-      {/* mobile — same data as a tap-to-expand list, no pinned scroll */}
-      <div className="skills-mobile">
+      {/* mobile — nested collapse: outer group (hard / soft) -> inner skill items */}
+      <div className="skills-mobile" ref={mobileRef}>
         <div className="skills-head">
           <p className="sec-label">
             <span className="sec-index">02</span> skills
@@ -589,23 +804,39 @@ export default function Skills({
           </h2>
         </div>
 
-        <div className="skm-group">
-          <span className="skm-label">hard skills</span>
-          {skills.length === 0 ? (
-            emptyRow("hard skills")
-          ) : (
-            skills.map((s, i) => skmItem(s, `h${i}`, false))
-          )}
-        </div>
-
-        <div className="skm-group">
-          <span className="skm-label">soft skills</span>
-          {softSkills.length === 0 ? (
-            emptyRow("soft skills")
-          ) : (
-            softSkills.map((s, i) => skmItem(s, `s${i}`, true))
-          )}
-        </div>
+        {(
+          [
+            { key: "hard" as const, label: "hard skills", list: skills, soft: false },
+            { key: "soft" as const, label: "soft skills", list: softSkills, soft: true },
+          ] as const
+        ).map(({ key, label, list, soft }) => {
+          const groupOpen = openGroups.has(key);
+          return (
+            <div className={`skm-group${groupOpen ? " open" : ""}`} key={key}>
+              <button
+                className="skm-group-head"
+                type="button"
+                aria-expanded={groupOpen}
+                onClick={() => toggleGroup(key)}
+              >
+                <span className="skm-group-title">{label}</span>
+                <span className="skm-group-count">[{list.length}]</span>
+                <span className="skm-chev nf" aria-hidden="true">
+                  {groupOpen ? "\uf077" : "\uf078"}
+                </span>
+              </button>
+              <div className="skm-group-body">
+                <div>
+                  <div className="skm-group-inner">
+                    {list.length === 0
+                      ? emptyRow(label)
+                      : list.map((s, i) => skmItem(s, `${key}-${i}`, soft))}
+                  </div>
+                </div>
+              </div>
+            </div>
+          );
+        })}
       </div>
 
       {/* dim backdrop so the skill modal owns the screen — portaled to
