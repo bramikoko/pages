@@ -2,7 +2,7 @@ import AdminApp from "@/src/components/admin/admin-app";
 import "./admin.css";
 
 export const metadata = {
-  title: "bram.admin",
+  title: "admin",
   robots: { index: false, follow: false },
 };
 

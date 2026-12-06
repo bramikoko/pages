@@ -2,7 +2,6 @@
 
 import { useEffect, useRef, useState } from "react";
 import { gsap } from "gsap";
-import { ScrambleTextPlugin } from "gsap/ScrambleTextPlugin";
 import type { ContactLinkData } from "@/src/components/contact";
 import type { DinoRunner, GameState } from "./dino-runner";
 
@@ -35,10 +34,8 @@ export default function Footer({ links: dbLinks = [] }: { links?: ContactLinkDat
         vault.style.height = "auto";
         return;
       }
-      // smooth reveal — the height glides open + scramble terminal status
-      gsap.registerPlugin(ScrambleTextPlugin);
+      // smooth reveal — the height glides open
       gsap.killTweensOf(vault);
-      const status = vault.querySelector<HTMLElement>(".dino-unlock-note");
       gsap.fromTo(
         vault,
         { height: vault.getBoundingClientRect().height },
@@ -51,21 +48,6 @@ export default function Footer({ links: dbLinks = [] }: { links?: ContactLinkDat
           },
         },
       );
-      if (status) {
-        gsap.fromTo(
-          status,
-          { scrambleText: { text: "// ...", chars: "01x#*" } },
-          {
-            scrambleText: {
-              text: "// secret unlocked — space or tap to jump",
-              chars: "lowerCase",
-              speed: 0.7,
-            },
-            duration: 0.65,
-            delay: 0.15,
-          },
-        );
-      }
     };
     // scroll up away from the end → bury it again (it can be re-dug).
     // the close glides too — an instant 440→0 jump is what read as jerky
@@ -305,7 +287,6 @@ export default function Footer({ links: dbLinks = [] }: { links?: ContactLinkDat
         <div className="dino-vault" ref={vaultRef}>
           <div className="dino-vault-inner">
             <div className="footer-game">
-        <p className="dino-unlock-note">{"// secret unlocked — space or tap to jump"}</p>
         <div className="dino-wrap" ref={wrapRef} data-cursor="jump">
           <canvas ref={canvasRef} aria-label="chrome dino game" />
           {phase !== "run" && (

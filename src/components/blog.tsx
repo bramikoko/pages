@@ -102,7 +102,12 @@ export default function Blog({ posts }: { posts: BlogPostData[] }) {
     setListOpen(true);
     window.__loco?.stop();
     animateWinOpen(win, bd, listDragRef.current);
-    win.querySelector<HTMLElement>("input, button")?.focus();
+    const fine = window.matchMedia("(hover: hover) and (pointer: fine)").matches;
+    if (fine) {
+      win.querySelector<HTMLElement>("input, button")?.focus();
+    } else {
+      win.querySelector<HTMLElement>(".pop-close")?.focus();
+    }
   }, []);
 
   const closeList = useCallback((keepBackdrop = false) => {

@@ -222,7 +222,7 @@ export default function Nav() {
             onClick={(e) => go(e, "#hero")}
           >
             <span className="nf" aria-hidden="true">&#xf120;</span>
-            <span>bram.dev</span>
+            <span>bram</span>
           </a>
 
           <div className="nav-links" ref={navLinksRef}>
@@ -276,7 +276,7 @@ export default function Nav() {
       <div className="m-menu" ref={menuRef} aria-hidden={!openRef.current}>
         <div className="m-menu-head">
           <span className="brand">
-            <span className="nf" aria-hidden="true">&#xf120;</span> bram.dev
+            <span className="nf" aria-hidden="true">&#xf120;</span> bram
           </span>
           <button className="m-close" type="button" onClick={() => closeMenu()}>
             <span className="nf" aria-hidden="true">&#xf00d;</span> close
@@ -311,7 +311,7 @@ export default function Nav() {
         </div>
         <div className="m-foot">
           <span>banjarmasin, id</span>
-          <span>&copy; 2026 bram.dev</span>
+          <span>&copy; 2026 bram</span>
         </div>
       </div>
     </>

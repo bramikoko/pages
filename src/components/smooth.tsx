@@ -23,6 +23,7 @@ export default function SmoothScroll({ children }: { children: ReactNode }) {
 
     if (!registered) {
       gsap.registerPlugin(ScrollTrigger);
+      ScrollTrigger.config({ ignoreMobileResize: true });
       registered = true;
     }
 
@@ -168,8 +169,10 @@ function setupGlobalEffects(): () => void {
   gsap.utils.toArray<HTMLElement>("[data-depth]").forEach((el) => {
     if (el.hasAttribute("data-depth-desktop") && isPhone) return;
     const depth = parseFloat(el.dataset.depth || "24");
-    const amp = isPhone ? depth * 0.45 : isCompact ? depth * 0.6 : depth;
-    const tilt = el.hasAttribute("data-tilt-card") && !isPhone;
+    const amp = isPhone ? depth * 0.68 : isCompact ? depth * 0.78 : depth;
+    const tilt = el.hasAttribute("data-tilt-card");
+    const pitch = isPhone ? 1.8 : 3.0;
+    const tiltScale = isPhone ? 0.988 : 0.984;
     const trigger = el.closest("section") ?? el;
 
     if (tilt) {
@@ -183,11 +186,11 @@ function setupGlobalEffects(): () => void {
       });
       tl.fromTo(
         el,
-        { y: amp, rotationX: 3.0, scale: 0.984, transformPerspective: 1100 },
+        { y: amp, rotationX: pitch, scale: tiltScale, transformPerspective: 1100 },
         { y: 0, rotationX: 0, scale: 1, transformPerspective: 1100, ease: "none", duration: 0.5 },
       ).to(
         el,
-        { y: -amp, rotationX: -3.0, scale: 0.984, transformPerspective: 1100, ease: "none", duration: 0.5 },
+        { y: -amp, rotationX: -pitch, scale: tiltScale, transformPerspective: 1100, ease: "none", duration: 0.5 },
       );
     } else {
       gsap.fromTo(
@@ -348,7 +351,7 @@ function setupGlobalEffects(): () => void {
 
       wasActive = true;
       const small = window.innerWidth <= 640;
-      const scale = small ? 0.65 : 1;
+      const scale = small ? 0.8 : 1;
 
       for (const g of archGroups) {
         if (!g.visible) continue;

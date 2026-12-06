@@ -58,7 +58,8 @@ export function createWinDraggable(win: HTMLElement, bar: HTMLElement): Draggabl
     inertia: true,
     edgeResistance: 0.75,
     zIndexBoost: false,
-    clickableTest: (el) => Boolean(el.closest("button")),
+    dragClickables: false,
+    clickableTest: (el) => Boolean(el.closest("button, a, input, [data-clickable='true']")),
     onPress() {
       lastX = (gsap.getProperty(win, "x") as number) || 0;
       win.classList.add("dragging");
@@ -71,6 +72,9 @@ export function createWinDraggable(win: HTMLElement, bar: HTMLElement): Draggabl
     },
     onDrag: lean,
     onThrowUpdate: lean,
+    onRelease() {
+      if (!this.tween || !this.tween.isActive()) settle();
+    },
     onDragEnd() {
       if (!this.tween || !this.tween.isActive()) settle();
     },

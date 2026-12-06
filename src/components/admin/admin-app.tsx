@@ -71,9 +71,7 @@ export default function AdminApp() {
     return (
       <main className="admin admin-center">
         <form className="adm-login" onSubmit={login}>
-          <p className="adm-logo">
-            bram<span>.admin</span>
-          </p>
+          <p className="adm-logo">admin</p>
           <input
             className="adm-input"
             type="email"
@@ -108,9 +106,7 @@ export default function AdminApp() {
   return (
     <main className="admin">
       <header className="adm-top">
-        <p className="adm-logo">
-          bram<span>.admin</span>
-        </p>
+        <p className="adm-logo">admin</p>
         <button className="adm-btn" type="button" onClick={logout}>
           sign out
         </button>

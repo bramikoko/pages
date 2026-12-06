@@ -197,10 +197,9 @@ export default function Hero() {
     card.addEventListener("mouseleave", onTiltEnd);
 
     let dragging = false;
+    let moved = false;
     let lastX = 0;
     let hovered = false;
-    let dragInstance: Draggable | undefined;
-    let tpTimer = 0;
 
     const shedPx = () => {
       if (reduced) return;
@@ -284,187 +283,216 @@ export default function Hero() {
     };
 
     const finishDrop = () => {
+      const hadDragged = moved;
       dragging = false;
       card.classList.remove("dragging");
       hero.classList.remove("dragging-card");
-      burstPx();
+      if (hadDragged) burstPx();
       gsap.to(card, {
         scale: 1,
         rotation: 0,
-        duration: 0.9,
-        ease: "elastic.out(1, 0.55)",
+        duration: hadDragged ? 0.9 : 0.35,
+        ease: hadDragged ? "elastic.out(1, 0.55)" : "power2.out",
       });
     };
 
-    const mm = gsap.matchMedia();
-    mm.add("(min-width: 901px)", () => {
-      let tpTl: gsap.core.Timeline | null = null;
-      let heroVisible = true;
-      const io = new IntersectionObserver(
-        ([entry]) => {
-          heroVisible = entry.isIntersecting;
+    let tpTl: gsap.core.Timeline | null = null;
+    let heroVisible = true;
+    const io = new IntersectionObserver(
+      ([entry]) => {
+        heroVisible = entry.isIntersecting;
+      },
+      { threshold: 0.1 },
+    );
+    io.observe(hero);
+
+    const clearTeleportArtifacts = () => {
+      tpTl?.kill();
+      tpTl = null;
+      gsap.set(card, { clearProps: "clipPath", autoAlpha: 1, scale: 1, skewX: 0 });
+      hero.querySelectorAll(".gh-ghost").forEach((el) => el.remove());
+      card.querySelectorAll(".gh-scan").forEach((el) => el.remove());
+    };
+
+    const spawnGhost = () => {
+      const hr = hero.getBoundingClientRect();
+      const cr = card.getBoundingClientRect();
+      const ghost = document.createElement("div");
+      ghost.className = "gh-ghost";
+      ghost.style.cssText =
+        `left:${cr.left - hr.left}px;top:${cr.top - hr.top}px;` +
+        `width:${cr.width}px;height:${cr.height}px;`;
+      hero.appendChild(ghost);
+      gsap
+        .timeline({ onComplete: () => ghost.remove() })
+        .to(ghost, { scaleY: 0.04, duration: 0.24, ease: "steps(5)", delay: 0.08 })
+        .to(ghost, { scaleX: 0, autoAlpha: 0, duration: 0.16, ease: "steps(4)" });
+    };
+
+    const spawnScanBeam = () => {
+      const beam = document.createElement("div");
+      beam.className = "gh-scan";
+      card.appendChild(beam);
+      gsap.fromTo(
+        beam,
+        { top: "0%", autoAlpha: 1 },
+        {
+          top: "100%",
+          autoAlpha: 0,
+          duration: 0.36,
+          ease: "steps(7)",
+          onComplete: () => beam.remove(),
         },
-        { threshold: 0.1 },
       );
-      io.observe(hero);
+    };
 
-      const clearTeleportArtifacts = () => {
-        tpTl?.kill();
-        tpTl = null;
-        gsap.set(card, { clearProps: "clipPath", autoAlpha: 1, scale: 1, skewX: 0 });
-        hero.querySelectorAll(".gh-ghost").forEach((el) => el.remove());
-        card.querySelectorAll(".gh-scan").forEach((el) => el.remove());
-      };
-
-      [dragInstance] = Draggable.create(card, {
-        type: "x,y",
-        bounds: hero,
-        inertia: true,
-        edgeResistance: 0.65,
-        zIndexBoost: false,
-        clickableTest: (el) => Boolean(el.closest("a")),
-        onPress() {
-          clearTeleportArtifacts();
-          dragging = true;
-          lastX = (gsap.getProperty(card, "x") as number) || 0;
-          card.classList.add("dragging");
-          hero.classList.add("dragging-card");
-          gsap.to(card, {
-            scale: 1.05,
-            rotationX: 0,
-            rotationY: 0,
-            duration: 0.3,
-            ease: "power3.out",
-          });
-        },
-        onDrag: leanToMove,
-        onThrowUpdate: leanToMove,
-        onDragEnd() {
-          if (!this.tween || !this.tween.isActive()) finishDrop();
-        },
-        onThrowComplete: finishDrop,
-      });
-
-      const place = () => {
-        const hr = hero.getBoundingClientRect();
-        const cr = card.getBoundingClientRect();
-        const maxX = Math.max(16, hr.width - cr.width - 24);
-        const maxY = Math.max(60, hr.height - cr.height - 90);
-        const curLeft = cr.left - hr.left;
-        const curTop = cr.top - hr.top;
-        // pick a fresh spot noticeably away from current position
-        let nextLeft = 24 + Math.random() * maxX;
-        let nextTop = 90 + Math.random() * maxY;
-        for (let attempt = 0; attempt < 4; attempt++) {
-          if (Math.hypot(nextLeft - curLeft, nextTop - curTop) >= 160) break;
-          nextLeft = 24 + Math.random() * maxX;
-          nextTop = 90 + Math.random() * maxY;
-        }
-        gsap.set(card, {
-          x: 0,
-          y: 0,
-          left: nextLeft,
-          top: nextTop,
-          right: "auto",
-          bottom: "auto",
+    const [dragInstance] = Draggable.create(card, {
+      type: "x,y",
+      bounds: hero,
+      inertia: true,
+      edgeResistance: 0.65,
+      zIndexBoost: false,
+      dragClickables: false,
+      clickableTest: (el) => Boolean(el.closest("a, button, [data-clickable='true']")),
+      onPress() {
+        clearTeleportArtifacts();
+        dragging = true;
+        moved = false;
+        lastX = (gsap.getProperty(card, "x") as number) || 0;
+        card.classList.add("dragging");
+        hero.classList.add("dragging-card");
+        gsap.to(card, {
+          scale: 1.05,
+          rotationX: 0,
+          rotationY: 0,
+          duration: 0.3,
+          ease: "power3.out",
         });
-        dragInstance?.update(true);
-      };
-
-      const spawnGhost = () => {
-        const hr = hero.getBoundingClientRect();
-        const cr = card.getBoundingClientRect();
-        const ghost = document.createElement("div");
-        ghost.className = "gh-ghost";
-        ghost.style.cssText =
-          `left:${cr.left - hr.left}px;top:${cr.top - hr.top}px;` +
-          `width:${cr.width}px;height:${cr.height}px;`;
-        hero.appendChild(ghost);
-        gsap
-          .timeline({ onComplete: () => ghost.remove() })
-          .to(ghost, { scaleY: 0.04, duration: 0.24, ease: "steps(5)", delay: 0.08 })
-          .to(ghost, { scaleX: 0, autoAlpha: 0, duration: 0.16, ease: "steps(4)" });
-      };
-
-      const spawnScanBeam = () => {
-        const beam = document.createElement("div");
-        beam.className = "gh-scan";
-        card.appendChild(beam);
-        gsap.fromTo(
-          beam,
-          { top: "0%", autoAlpha: 1 },
-          {
-            top: "100%",
-            autoAlpha: 0,
-            duration: 0.36,
-            ease: "steps(7)",
-            onComplete: () => beam.remove(),
-          },
-        );
-      };
-
-      const teleport = () => {
-        if (reduced || dragging || hovered || !heroVisible) return;
-        clearTeleportArtifacts();
-        spawnGhost();
-        burstPx();
-
-        tpTl = gsap
-          .timeline({
-            onComplete: () => {
-              gsap.set(card, { clearProps: "clipPath" });
-              tpTl = null;
-            },
-          })
-          // 1. CRT horizontal-slit collapse at old spot
-          .fromTo(
-            card,
-            { clipPath: "inset(0% 0% 0% 0%)" },
-            {
-              clipPath: "inset(48% 0% 48% 0%)",
-              duration: 0.18,
-              ease: "steps(5)",
-            },
-          )
-          .to(card, {
-            clipPath: "inset(48% 49% 48% 49%)",
-            autoAlpha: 0,
-            duration: 0.1,
-            ease: "steps(3)",
-            onComplete: place,
-          })
-          // 2. Snap open beam at new spot & unfold vertically with scanline pass
-          .set(card, { autoAlpha: 1, clipPath: "inset(48% 49% 48% 49%)" })
-          .to(card, {
-            clipPath: "inset(48% 0% 48% 0%)",
-            duration: 0.12,
-            ease: "steps(3)",
-          })
-          .add(() => {
-            spawnScanBeam();
-            burstPx();
-          })
-          .to(card, {
-            clipPath: "inset(0% 0% 0% 0%)",
-            duration: 0.3,
-            ease: "steps(6)",
-          });
-      };
-
-      tpTimer = window.setInterval(teleport, 7000);
-
-      return () => {
-        window.clearInterval(tpTimer);
-        io.disconnect();
-        clearTeleportArtifacts();
-        dragInstance?.kill();
-        dragInstance = undefined;
-        gsap.set(card, { clearProps: "x,y,left,top,right,bottom,rotation" });
-      };
+      },
+      onDrag() {
+        moved = true;
+        leanToMove();
+      },
+      onThrowUpdate: leanToMove,
+      onRelease() {
+        if (!this.tween || !this.tween.isActive()) finishDrop();
+      },
+      onDragEnd() {
+        if (!this.tween || !this.tween.isActive()) finishDrop();
+      },
+      onThrowComplete: finishDrop,
+      onClick(e: MouseEvent) {
+        // on touch devices with no hover, a clean tap toggles the stats drawer
+        if (window.matchMedia("(hover: none)").matches && !moved) {
+          const t = e.target as HTMLElement | null;
+          if (!t?.closest("a")) card.classList.toggle("open");
+        }
+      },
     });
+
+    const onResize = () => dragInstance?.applyBounds(hero);
+    window.addEventListener("resize", onResize);
+
+    const mm = gsap.matchMedia();
+    mm.add(
+      {
+        desktop: "(min-width: 901px)",
+        mobile: "(max-width: 900px)",
+      },
+      (context) => {
+        const isDesktop = Boolean(context.conditions?.desktop);
+
+        const place = () => {
+          if (!isDesktop) return;
+          const hr = hero.getBoundingClientRect();
+          const cr = card.getBoundingClientRect();
+          const maxX = Math.max(16, hr.width - cr.width - 24);
+          const maxY = Math.max(60, hr.height - cr.height - 90);
+          const curLeft = cr.left - hr.left;
+          const curTop = cr.top - hr.top;
+          // pick a fresh spot noticeably away from current position
+          let nextLeft = 24 + Math.random() * maxX;
+          let nextTop = 90 + Math.random() * maxY;
+          for (let attempt = 0; attempt < 4; attempt++) {
+            if (Math.hypot(nextLeft - curLeft, nextTop - curTop) >= 160) break;
+            nextLeft = 24 + Math.random() * maxX;
+            nextTop = 90 + Math.random() * maxY;
+          }
+          gsap.set(card, {
+            x: 0,
+            y: 0,
+            left: nextLeft,
+            top: nextTop,
+            right: "auto",
+            bottom: "auto",
+          });
+          dragInstance?.update(true);
+        };
+
+        const teleport = () => {
+          if (reduced || dragging || hovered || !heroVisible) return;
+          clearTeleportArtifacts();
+          spawnGhost();
+          burstPx();
+
+          tpTl = gsap
+            .timeline({
+              onComplete: () => {
+                gsap.set(card, { clearProps: "clipPath" });
+                tpTl = null;
+              },
+            })
+            // 1. CRT horizontal-slit collapse
+            .fromTo(
+              card,
+              { clipPath: "inset(0% 0% 0% 0%)" },
+              {
+                clipPath: "inset(48% 0% 48% 0%)",
+                duration: 0.18,
+                ease: "steps(5)",
+              },
+            )
+            .to(card, {
+              clipPath: "inset(48% 49% 48% 49%)",
+              autoAlpha: 0,
+              duration: 0.1,
+              ease: "steps(3)",
+              onComplete: place,
+            })
+            // 2. Snap open beam & unfold vertically with scanline pass
+            .set(card, { autoAlpha: 1, clipPath: "inset(48% 49% 48% 49%)" })
+            .to(card, {
+              clipPath: "inset(48% 0% 48% 0%)",
+              duration: 0.12,
+              ease: "steps(3)",
+            })
+            .add(() => {
+              spawnScanBeam();
+              burstPx();
+            })
+            .to(card, {
+              clipPath: "inset(0% 0% 0% 0%)",
+              duration: 0.3,
+              ease: "steps(6)",
+            });
+        };
+
+        const timer = window.setInterval(teleport, 7000);
+        return () => {
+          window.clearInterval(timer);
+          clearTeleportArtifacts();
+          gsap.set(card, { clearProps: "x,y,left,top,right,bottom,rotation" });
+          dragInstance?.update(true);
+        };
+      },
+    );
 
     return () => {
       mm.revert();
+      io.disconnect();
+      window.removeEventListener("resize", onResize);
+      clearTeleportArtifacts();
+      dragInstance?.kill();
       card.removeEventListener("mousemove", onTilt);
       card.removeEventListener("mouseleave", onTiltEnd);
       card.removeEventListener("mouseenter", onHoverStart);

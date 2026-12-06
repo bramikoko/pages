@@ -15,6 +15,7 @@ import {
 import { ICON_SVGS } from "@/src/lib/icon-svgs";
 import { resolveIconSlug } from "@/src/lib/icon-aliases";
 import type { Skill } from "@/src/lib/data";
+import { ArchText, SecLabel } from "./arch-text";
 
 export default function Skills({
   skills,
@@ -629,13 +630,36 @@ export default function Skills({
 
 
   const toggleGroup = useCallback((group: "hard" | "soft") => {
+    const opening = !openGroups.has(group);
     setOpenGroups((prev) => {
       const next = new Set(prev);
       if (next.has(group)) next.delete(group);
       else next.add(group);
       return next;
     });
-  }, []);
+    if (opening && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      window.requestAnimationFrame(() => {
+        const grpEl = mobileRef.current?.querySelector<HTMLElement>(`.skm-group[data-group="${group}"]`);
+        if (!grpEl) return;
+        gsap.registerPlugin(ScrambleTextPlugin);
+        grpEl.querySelectorAll<HTMLElement>(".skm-pct").forEach((el, i) => {
+          const target = el.dataset.pctLabel || el.textContent || "";
+          if (!target) return;
+          el.dataset.pctLabel = target;
+          gsap.fromTo(
+            el,
+            { scrambleText: { text: "00%", chars: "0123456789%" } },
+            {
+              scrambleText: { text: target, chars: "0123456789%", speed: 0.75 },
+              duration: 0.45,
+              delay: Math.min(0.28, i * 0.03),
+              overwrite: "auto",
+            },
+          );
+        });
+      });
+    }
+  }, [openGroups]);
 
   const toggleSkm = useCallback((key: string) => {
     setOpen((prev) => {
@@ -687,9 +711,18 @@ export default function Skills({
                 <i style={{ "--pct": `${s.pct}%` } as React.CSSProperties} />
               </div>
               <p className="skm-desc">{s.desc}</p>
-              <p className="skm-level">
-                {level(s.pct)} — {soft ? "soft skill" : "hard skill"}
-              </p>
+              <div className="skm-meta-row">
+                <p className="skm-level">
+                  {level(s.pct)} — {soft ? "soft skill" : "hard skill"}
+                </p>
+                <button
+                  type="button"
+                  className="bl-chip skm-inspect"
+                  onClick={() => openSkill(s, soft)}
+                >
+                  inspect
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -706,12 +739,22 @@ export default function Skills({
       <div className="skills-viewport">
         <div className="skills-stage">
           <div className="skills-head">
-            <p className="sec-label">
-              <span className="sec-index">02</span> skills
-            </p>
+            <SecLabel index="02" label="skills" />
             <div className="skills-head-drift">
-              <h2 className="h-display" style={{ fontSize: "clamp(2rem, 5vw, 3.6rem)" }} data-reveal>
-                things i am <span className="outline">dangerous</span> with
+              <h2
+                className="h-display"
+                style={{ fontSize: "clamp(2rem, 5vw, 3.6rem)" }}
+                data-reveal
+                data-arch="24"
+                aria-label="things i am dangerous with"
+              >
+                <ArchText
+                  segments={[
+                    { text: "things i am " },
+                    { text: "dangerous", className: "outline" },
+                    { text: " with" },
+                  ]}
+                />
               </h2>
             </div>
           </div>
@@ -773,11 +816,22 @@ export default function Skills({
       {/* mobile — nested collapse: outer group (hard / soft) -> inner skill items */}
       <div className="skills-mobile" ref={mobileRef}>
         <div className="skills-head">
-          <p className="sec-label">
-            <span className="sec-index">02</span> skills
-          </p>
-          <h2 className="h-display" style={{ fontSize: "clamp(2rem, 8vw, 3.6rem)" }}>
-            things i am <span className="outline">dangerous</span> with
+          <SecLabel index="02" label="skills" />
+          <h2
+            className="h-display"
+            style={{ fontSize: "clamp(1.85rem, 8vw, 3.6rem)" }}
+            data-reveal
+            data-arch="24"
+            aria-label="things i am dangerous with"
+          >
+            <ArchText
+              mode="words"
+              segments={[
+                { text: "things i am " },
+                { text: "dangerous", className: "outline" },
+                { text: " with" },
+              ]}
+            />
           </h2>
         </div>
 
@@ -789,7 +843,12 @@ export default function Skills({
         ).map(({ key, label, list, soft }) => {
           const groupOpen = openGroups.has(key);
           return (
-            <div className={`skm-group${groupOpen ? " open" : ""}`} key={key}>
+            <div
+              className={`skm-group${groupOpen ? " open" : ""}`}
+              data-group={key}
+              data-reveal
+              key={key}
+            >
               <button
                 className="skm-group-head"
                 type="button"

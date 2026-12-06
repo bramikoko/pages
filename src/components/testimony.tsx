@@ -147,7 +147,8 @@ export default function Testimony({ initial }: { initial: Testi[] }) {
     };
   }, [empty]);
 
-  const setRowHover = useCallback((row: "top" | "bot", hovered: boolean) => {
+  const setRowHover = useCallback((row: "top" | "bot", hovered: boolean, pointerType?: string) => {
+    if (pointerType === "touch") return;
     if (hovered) {
       hoveredRowRef.current = row;
       const tween = row === "top" ? topTweenRef.current : botTweenRef.current;
@@ -187,12 +188,13 @@ export default function Testimony({ initial }: { initial: Testi[] }) {
     const bd = winBackdropRef.current;
     if (!win) return;
     modalOpenRef.current = false;
+    hoveredRowRef.current = null;
     animateWinClose(win, bd, () => setActiveIndex(null));
     window.__loco?.start();
-    if (topTweenRef.current && hoveredRowRef.current !== "top") {
+    if (topTweenRef.current) {
       gsap.to(topTweenRef.current, { timeScale: 1, duration: 0.55, ease: "power2.out", overwrite: true });
     }
-    if (botTweenRef.current && hoveredRowRef.current !== "bot") {
+    if (botTweenRef.current) {
       gsap.to(botTweenRef.current, { timeScale: 1, duration: 0.55, ease: "power2.out", overwrite: true });
     }
   }, []);
@@ -356,8 +358,8 @@ export default function Testimony({ initial }: { initial: Testi[] }) {
         aria-label={`read testimonial from ${t.name}`}
         aria-hidden={entry.dup || rowKind === "bot"}
         tabIndex={entry.dup || rowKind === "bot" ? -1 : undefined}
-        onPointerEnter={() => setRowHover(rowKind, true)}
-        onPointerLeave={() => setRowHover(rowKind, false)}
+        onPointerEnter={(e) => setRowHover(rowKind, true, e.pointerType)}
+        onPointerLeave={(e) => setRowHover(rowKind, false, e.pointerType)}
         onClick={() => openTesti(entry.index)}
       >
         <StarRow value={t.rating ?? 5} />
