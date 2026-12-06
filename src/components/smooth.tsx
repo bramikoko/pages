@@ -10,6 +10,7 @@ declare global {
       scrollTo: (target: string | number | HTMLElement, opts?: object) => void;
       stop: () => void;
       start: () => void;
+      resize: () => void;
     };
   }
 }
@@ -67,6 +68,7 @@ export default function SmoothScroll({ children }: { children: ReactNode }) {
           },
           stop: () => scroll.stop(),
           start: () => scroll.start(),
+          resize: () => scroll.resize(),
         };
 
         const cleanupEffects = setupGlobalEffects();

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { gsap } from "gsap";
+import { ScrollTrigger } from "gsap/ScrollTrigger";
 import type { ContactLinkData } from "@/src/components/contact";
 import type { DinoRunner, GameState } from "./dino-runner";
 
@@ -10,129 +11,177 @@ export default function Footer({ links: dbLinks = [] }: { links?: ContactLinkDat
   const [year, setYear] = useState<string>("");
   useEffect(() => setYear(String(new Date().getFullYear())), []);
 
-  // ------- buried dino -------
-  // the page holds at the footer — keep scrolling and the dino simply
-  // appears. no animations: it just opens
+  // ------- scrubbed pinned dino vault (ScrollTrigger pin + scrub + Locomotive snap) -------
+  const footerRef = useRef<HTMLElement>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
   const vaultRef = useRef<HTMLDivElement>(null);
-  const unlockedRef = useRef(false);
-
-  useEffect(() => {
-    const atEnd = () =>
-      window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 60;
-    let acc = 0;
-    let last = 0;
-    const openedAtRef = { current: 0 };
-    const openVault = () => {
-      unlockedRef.current = true;
-      openedAtRef.current = Date.now();
-      const vault = vaultRef.current;
-      if (!vault) return;
-      const inner = vault.querySelector<HTMLElement>(".dino-vault-inner");
-      const target = inner?.offsetHeight ?? 0;
-      const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      if (!target || reduced) {
-        vault.style.height = "auto";
-        return;
-      }
-      // smooth reveal — the height glides open
-      gsap.killTweensOf(vault);
-      gsap.fromTo(
-        vault,
-        { height: vault.getBoundingClientRect().height },
-        {
-          height: target,
-          duration: 0.55,
-          ease: "power2.out",
-          onComplete: () => {
-            vault.style.height = "auto";
-          },
-        },
-      );
-    };
-    // scroll up away from the end → bury it again (it can be re-dug).
-    // the close glides too — an instant 440→0 jump is what read as jerky
-    const closeVault = () => {
-      unlockedRef.current = false;
-      acc = 0;
-      const vault = vaultRef.current;
-      if (!vault) return;
-      const current = vault.getBoundingClientRect().height;
-      const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      if (!current || reduced) {
-        vault.style.height = "0px";
-        return;
-      }
-      gsap.killTweensOf(vault);
-      gsap.fromTo(
-        vault,
-        { height: current },
-        {
-          height: 0,
-          duration: 0.45,
-          ease: "power2.inOut",
-          onComplete: () => {
-            vault.style.height = "0px";
-          },
-        },
-      );
-    };
-    const bump = (delta: number) => {
-      if (unlockedRef.current) return;
-      if (!atEnd()) {
-        acc = 0;
-        return;
-      }
-      const now = Date.now();
-      if (now - last > 3000) acc = 0;
-      last = now;
-      acc += delta;
-      // ~4 wheel notches of "nothing is happening" before it gives in
-      if (acc > 420) openVault();
-    };
-    const onWheel = (e: WheelEvent) => {
-      if (e.deltaY > 0) bump(e.deltaY);
-    };
-    // keyboard scrolling counts too — space / page down / arrow down
-    const onKey = (e: KeyboardEvent) => {
-      if (e.code === "Space" || e.code === "PageDown" || e.code === "ArrowDown") bump(160);
-    };
-    // re-bury only once the whole footer has scrolled out of view — a
-    // small scroll up inside/around the footer must keep it open
-    const footerEl = document.querySelector<HTMLElement>("footer");
-    const onScroll = () => {
-      if (!unlockedRef.current) return;
-      if (Date.now() - openedAtRef.current < 1500) return;
-      const footerTop = footerEl?.offsetTop ?? 0;
-      // the viewport's bottom edge is above the footer's top = passed it
-      if (window.scrollY + window.innerHeight < footerTop) closeVault();
-    };
-    let touchY = 0;
-    const onTouchStart = (e: TouchEvent) => {
-      touchY = e.touches[0]?.clientY ?? 0;
-    };
-    const onTouchMove = (e: TouchEvent) => {
-      const y = e.touches[0]?.clientY ?? 0;
-      if (touchY - y > 0) bump(touchY - y);
-      touchY = y;
-    };
-    window.addEventListener("wheel", onWheel, { passive: true });
-    window.addEventListener("keydown", onKey);
-    window.addEventListener("scroll", onScroll, { passive: true });
-    window.addEventListener("touchstart", onTouchStart, { passive: true });
-    window.addEventListener("touchmove", onTouchMove, { passive: true });
-    return () => {
-      window.removeEventListener("wheel", onWheel);
-      window.removeEventListener("keydown", onKey);
-      window.removeEventListener("scroll", onScroll);
-      window.removeEventListener("touchstart", onTouchStart);
-      window.removeEventListener("touchmove", onTouchMove);
-    };
-  }, []);
-
+  const innerRef = useRef<HTMLDivElement>(null);
+  const railFillRef = useRef<HTMLSpanElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
   const [phase, setPhase] = useState<GameState>("idle");
   const runnerRef = useRef<DinoRunner | null>(null);
+
+  useEffect(() => {
+    const footer = footerRef.current;
+    const stage = stageRef.current;
+    const vault = vaultRef.current;
+    const inner = innerRef.current;
+    const wrap = wrapRef.current;
+    const fill = railFillRef.current;
+    if (!footer || !stage || !vault || !inner || !wrap) return;
+
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      vault.style.visibility = "visible";
+      return;
+    }
+
+    gsap.registerPlugin(ScrollTrigger);
+
+    const getVaultH = () => Math.max(120, inner.offsetHeight);
+
+    let snapTimer = 0;
+    let resetProgTimer = 0;
+    let pointerDown = false;
+    let programmatic = false;
+    let destroyed = false;
+
+    const cancelSnap = () => {
+      window.clearTimeout(snapTimer);
+    };
+
+    const onPressStart = () => {
+      pointerDown = true;
+      programmatic = false;
+      cancelSnap();
+    };
+    const onPressEnd = () => {
+      pointerDown = false;
+    };
+    const onManualInput = () => {
+      programmatic = false;
+    };
+
+    window.addEventListener("pointerdown", onPressStart, { passive: true });
+    window.addEventListener("pointerup", onPressEnd, { passive: true });
+    window.addEventListener("pointercancel", onPressEnd, { passive: true });
+    window.addEventListener("touchstart", onPressStart, { passive: true });
+    window.addEventListener("touchend", onPressEnd, { passive: true });
+    window.addEventListener("touchcancel", onPressEnd, { passive: true });
+    window.addEventListener("wheel", onManualInput, { passive: true });
+
+    let ctx: gsap.Context | null = null;
+    const initTimeout = window.setTimeout(() => {
+      if (destroyed) return;
+      ctx = gsap.context(() => {
+        const tl = gsap.timeline({
+          scrollTrigger: {
+            trigger: footer,
+            start: "bottom bottom",
+            end: () => `+=${getVaultH()}`,
+            pin: true,
+            pinSpacing: true,
+            scrub: 0.45,
+            invalidateOnRefresh: true,
+            onUpdate: (self) => {
+              const p = self.progress;
+              if (p > 0.005) vault.style.visibility = "visible";
+
+              if (p < 0.25 && runnerRef.current?.getPhase() === "run") {
+                runnerRef.current.stop();
+              }
+
+              if (programmatic) return;
+
+              cancelSnap();
+              if (pointerDown || p <= 0.015 || p >= 0.985) return;
+
+              snapTimer = window.setTimeout(() => {
+                if (destroyed || pointerDown) return;
+                const curP = self.progress;
+                if (curP <= 0.015 || curP >= 0.985) return;
+                const targetY = curP >= 0.35 ? self.end : self.start;
+                programmatic = true;
+                if (window.__loco) {
+                  window.__loco.scrollTo(targetY, { offset: 0, duration: 0.55 });
+                } else {
+                  window.scrollTo({ top: targetY, behavior: "smooth" });
+                }
+                window.clearTimeout(resetProgTimer);
+                resetProgTimer = window.setTimeout(() => {
+                  programmatic = false;
+                }, 650);
+              }, 220);
+            },
+            onScrubComplete: (self) => {
+              if (self.progress <= 0.005) vault.style.visibility = "hidden";
+            },
+          },
+        });
+
+        tl.fromTo(
+          stage,
+          { y: 0 },
+          { y: () => -getVaultH(), ease: "none" },
+          0,
+        )
+          .fromTo(
+            vault,
+            { clipPath: "inset(0% 0% 100% 0%)" },
+            { clipPath: "inset(0% 0% 0% 0%)", ease: "none" },
+            0,
+          )
+          .fromTo(
+            wrap,
+            { y: 22, autoAlpha: 0.35 },
+            { y: 0, autoAlpha: 1, ease: "power1.out" },
+            0.1,
+          );
+
+        if (fill) {
+          tl.fromTo(fill, { scaleX: 0 }, { scaleX: 1, ease: "none" }, 0);
+        }
+      }, footer);
+
+      window.__loco?.resize();
+      ScrollTrigger.refresh();
+    }, 0);
+
+    let raf = 0;
+    let prevInnerH = inner.offsetHeight;
+    let prevStageH = stage.offsetHeight;
+    const ro = new ResizeObserver(() => {
+      const nextInnerH = inner.offsetHeight;
+      const nextStageH = stage.offsetHeight;
+      if (Math.abs(nextInnerH - prevInnerH) < 2 && Math.abs(nextStageH - prevStageH) < 2) return;
+      prevInnerH = nextInnerH;
+      prevStageH = nextStageH;
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => {
+        window.__loco?.resize();
+        ScrollTrigger.refresh();
+      });
+    });
+    ro.observe(inner);
+    ro.observe(stage);
+
+    return () => {
+      destroyed = true;
+      window.clearTimeout(initTimeout);
+      window.clearTimeout(snapTimer);
+      window.clearTimeout(resetProgTimer);
+      cancelAnimationFrame(raf);
+      ro.disconnect();
+      window.removeEventListener("pointerdown", onPressStart);
+      window.removeEventListener("pointerup", onPressEnd);
+      window.removeEventListener("pointercancel", onPressEnd);
+      window.removeEventListener("touchstart", onPressStart);
+      window.removeEventListener("touchend", onPressEnd);
+      window.removeEventListener("touchcancel", onPressEnd);
+      window.removeEventListener("wheel", onManualInput);
+      ctx?.revert();
+    };
+  }, []);
 
   const toTop = () => {
     if (window.__loco) window.__loco.scrollTo(0);
@@ -245,98 +294,102 @@ export default function Footer({ links: dbLinks = [] }: { links?: ContactLinkDat
   }));
 
   return (
-    <footer className="footer">
-      <div className="container">
-        <div className="footer-bottom">
-          <span>© {year} bram — no rights reserved, just pixels</span>
-          {/* contact row — socials + back-to-top grouped on the right
-              (desktop); on mobile they split into stacked rows */}
-          <div className="footer-right">
-            <div className="footer-socials">
-              {socials.map((s) => (
-                <a
-                  key={s.label}
-                  className="social-btn"
-                  href={s.href}
-                  target="_blank"
-                  rel="noreferrer"
-                  aria-label={s.label}
-                  title={s.label}
-                >
-                  <span className="nf" aria-hidden="true">
-                    {s.icon}
-                  </span>
-                </a>
-              ))}
+    <footer className="footer" ref={footerRef}>
+      <div className="footer-stage" ref={stageRef}>
+        <div className="container">
+          <div className="footer-bottom">
+            <span>© {year} bram — no rights reserved, just pixels</span>
+            {/* contact row — socials + back-to-top grouped on the right
+                (desktop); on mobile they split into stacked rows */}
+            <div className="footer-right">
+              <div className="footer-socials">
+                {socials.map((s) => (
+                  <a
+                    key={s.label}
+                    className="social-btn"
+                    href={s.href}
+                    target="_blank"
+                    rel="noreferrer"
+                    aria-label={s.label}
+                    title={s.label}
+                  >
+                    <span className="nf" aria-hidden="true">
+                      {s.icon}
+                    </span>
+                  </a>
+                ))}
+              </div>
+              <button
+                className="btn to-top"
+                type="button"
+                onClick={toTop}
+                style={{ padding: "0.5rem 0.9rem", fontSize: "0.68rem" }}
+              >
+                <span className="nf" aria-hidden="true">&#xf062;</span>
+                <span>back to top</span>
+              </button>
             </div>
-            <button
-              className="btn to-top"
-              type="button"
-              onClick={toTop}
-              style={{ padding: "0.5rem 0.9rem", fontSize: "0.68rem" }}
-            >
-              <span className="nf" aria-hidden="true">&#xf062;</span>
-              <span>back to top</span>
-            </button>
           </div>
         </div>
-      </div>
 
-        {/* Chrome Dino game — buried: the page holds at the footer and
-            only continued scrolling reveals it (no animations) */}
+        {/* Chrome Dino vault — scrubbed pinned drawer below the footer */}
         <div className="dino-vault" ref={vaultRef}>
-          <div className="dino-vault-inner">
+          <div className="dino-vault-inner" ref={innerRef}>
             <div className="footer-game">
-        <div className="dino-wrap" ref={wrapRef} data-cursor="jump">
-          <canvas ref={canvasRef} aria-label="chrome dino game" />
-          {phase !== "run" && (
-            <div className="dino-overlay">
-              {phase === "idle" ? (
-                <button
-                  className="btn btn-paper"
-                  type="button"
-                  onClick={async () => {
-                    if (!runnerRef.current) {
-                      const { DinoRunner: RunnerClass } = await import("./dino-runner");
-                      if (canvasRef.current) {
-                        const r = new RunnerClass({
-                          canvas: canvasRef.current,
-                          onPhaseChange: (p) => setPhase(p),
-                        });
-                        runnerRef.current = r;
-                        r.start();
-                        return;
-                      }
-                    }
-                    runnerRef.current?.start();
-                  }}
-                >
-                  <span className="nf" aria-hidden="true">&#xf04b;</span>
-                  <span>play</span>
-                </button>
-              ) : (
-                <div className="dino-overlay-row">
-                  <button
-                    className="btn btn-paper"
-                    type="button"
-                    onClick={() => runnerRef.current?.start()}
-                  >
-                    <span className="nf" aria-hidden="true">&#xf021;</span>
-                    <span>retry</span>
-                  </button>
-                  <button
-                    className="btn"
-                    type="button"
-                    onClick={() => runnerRef.current?.stop()}
-                  >
-                    <span className="nf" aria-hidden="true">&#xf04d;</span>
-                    <span>stop playing</span>
-                  </button>
-                </div>
-              )}
+              <div className="dino-scrub-rail" aria-hidden="true">
+                <span className="dino-scrub-fill" ref={railFillRef} />
+              </div>
+              <div className="dino-wrap" ref={wrapRef} data-cursor="jump">
+                <canvas ref={canvasRef} aria-label="chrome dino game" />
+                {phase !== "run" && (
+                  <div className="dino-overlay">
+                    {phase === "idle" ? (
+                      <button
+                        className="btn btn-paper"
+                        type="button"
+                        onClick={async () => {
+                          if (!runnerRef.current) {
+                            const { DinoRunner: RunnerClass } = await import("./dino-runner");
+                            if (canvasRef.current) {
+                              const r = new RunnerClass({
+                                canvas: canvasRef.current,
+                                onPhaseChange: (p) => setPhase(p),
+                              });
+                              runnerRef.current = r;
+                              r.start();
+                              return;
+                            }
+                          }
+                          runnerRef.current?.start();
+                        }}
+                      >
+                        <span className="nf" aria-hidden="true">&#xf04b;</span>
+                        <span>play</span>
+                      </button>
+                    ) : (
+                      <div className="dino-overlay-row">
+                        <button
+                          className="btn btn-paper"
+                          type="button"
+                          onClick={() => runnerRef.current?.start()}
+                        >
+                          <span className="nf" aria-hidden="true">&#xf021;</span>
+                          <span>retry</span>
+                        </button>
+                        <button
+                          className="btn"
+                          type="button"
+                          onClick={() => runnerRef.current?.stop()}
+                        >
+                          <span className="nf" aria-hidden="true">&#xf04d;</span>
+                          <span>stop playing</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
             </div>
-          )}
-        </div>
           </div>
         </div>
       </div>
